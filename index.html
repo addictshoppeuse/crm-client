@@ -902,11 +902,11 @@ body.has-expanded::after { content:""; position:fixed; inset:0; background:rgba(
   .nav-label-short{display:inline}
 }
 /* Au large, « Tableau de bord » en entier ; plus serre, « Accueil ». */
-@media(min-width:1500px){.nav-label-full{display:inline}.nav-label-short{display:none}}
+@media(min-width:1560px){.nav-label-full{display:inline}.nav-label-short{display:none}}
 /* Place reprise a la marque puis aux onglets eux-memes, plutot qu'au texte. */
-@media(min-width:1101px) and (max-width:1340px){.brand-copy{display:none !important}}
-@media(min-width:1101px) and (max-width:1240px){
-  .top-nav .nav-btn{padding:0 8px !important;font-size:12.5px}
+@media(min-width:1101px) and (max-width:1420px){.brand-copy{display:none !important}}
+@media(min-width:1101px) and (max-width:1340px){
+  .top-nav .nav-btn{padding:0 7px !important;font-size:12.5px}
   .top-nav .nav-btn svg{width:16px;height:16px}
 }
 
@@ -1027,6 +1027,25 @@ html{scrollbar-width:thin;scrollbar-color:var(--focus) transparent}
 ::-webkit-scrollbar-thumb{background:var(--focus);border-radius:9px;
   border:3px solid transparent;background-clip:content-box;min-height:34px}
 ::-webkit-scrollbar-thumb:hover{background:#573c82;background-clip:content-box}
+
+
+/* ------------------------------------------------------------------
+   Bilan mensuel : que de la lecture. Les chiffres s'alignent a droite
+   pour qu'on puisse les comparer d'un coup d'oeil, et les sommes se
+   detachent des lignes qui les composent.
+   ------------------------------------------------------------------ */
+.bilan-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
+.bilan-table{max-width:560px}
+.bilan-table td:first-child{width:auto}
+.bilan-chiffre{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.bilan-somme td{font-weight:800;border-top:2px solid var(--line)}
+.bilan-negatif td,.bilan-negatif .bilan-chiffre{color:#b3362b}
+.bilan-ok,.bilan-rate{display:inline-block;padding:3px 9px;border-radius:20px;
+  font-size:11px;font-weight:750;white-space:nowrap}
+.bilan-ok{background:#e6f4ec;color:#1f6b45}
+.bilan-rate{background:#f3eef7;color:#6b6480}
+@media(max-width:1100px){.bilan-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.bilan-metrics{grid-template-columns:1fr}}
 
 .ruban-zone{margin:0 0 14px}
 .ruban{display:flex;gap:3px;padding:3px;margin:0 0 9px;
@@ -1386,6 +1405,10 @@ const state = {
   objectives: [],
   objMeasures: null,
   objAnchor: todayIso(),
+  bilanAnchor: todayIso(),
+  bilan: null,
+  bilanLoaded: false,
+  bilanError: '',
   objLoaded: false,
   objError: '',
 }
@@ -1401,6 +1424,7 @@ const SVG = {
   document: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2h8l4 4v16H6z"/><path d="M14 2v5h5M9 13h6M9 17h6"/></svg>',
   trophy: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 4h8v4a4 4 0 0 1-8 0z"/><path d="M6 5H3v2c0 3 2 5 5 5M18 5h3v2c0 3-2 5-5 5M12 12v5M8 21h8M10 17h4"/></svg>',
   banknote: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.6"/><path d="M5.5 12h.01M18.5 12h.01" stroke-linecap="round"/></svg>',
+  report: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V9m5 11V4m5 16v-7m5 7V7"/></svg>',
   target: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>',
   x: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 5 14 14M19 5 5 19"/></svg>',
   clock: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v6l4 2"/></svg>',
@@ -2534,6 +2558,7 @@ app.addEventListener('click', async event => {
     if (node.dataset.view === 'temps' && !state.timeLoaded) { await loadTimeData(); render() }
     if (node.dataset.view === 'finances' && !state.financeLoaded) { await loadFinanceData(); render() }
     if (node.dataset.view === 'objectifs' && !state.objLoaded) { await loadObjectiveData(); render() }
+    if (node.dataset.view === 'bilan' && !state.bilanLoaded) { await loadBilanData(); render() }
   } catch (error) {
     toast(timeErrorMessage(error), true)
   }
@@ -3010,9 +3035,11 @@ function objectiveMeasure(kind) {
   return Number.isFinite(value) ? value : null
 }
 
-function objectiveReached(objective) {
+function objectiveReached(objective, mesures) {
   if (objective.kind === 'manuel') return !!objective.done
-  const value = objectiveMeasure(objective.kind)
+  const value = mesures
+    ? (Number.isFinite(mesures[objective.kind]) ? mesures[objective.kind] : null)
+    : objectiveMeasure(objective.kind)
   const target = Number(objective.target) || 0
   if (value === null || !target) return false
   return value >= target
@@ -3188,11 +3215,252 @@ app.addEventListener('submit', async event => {
   }
 })
 
+/* ------------------------------------------------------------------
+   Bilan mensuel. Il ne stocke rien : tout est relu dans Temps,
+   Finances, Objectifs et l'historique des statuts, pour le mois
+   choisi. C'est l'ecran qu'on ouvre une fois par mois pour savoir ou
+   est passe le temps, d'ou vient l'argent, et ce qui a ete tenu.
+   ------------------------------------------------------------------ */
+
+function bilanMonth() { return monthKey(state.bilanAnchor || todayIso()) }
+
+function bilanMonthEnd() {
+  const [y, m] = bilanMonth().split('-').map(Number)
+  return todayIso(new Date(y, m, 0))
+}
+
+function bilanNextMonth() {
+  const [y, m] = bilanMonth().split('-').map(Number)
+  return todayIso(new Date(y, m, 1))
+}
+
+function shiftBilanMonth(direction) {
+  const [y, m] = bilanMonth().split('-').map(Number)
+  state.bilanAnchor = todayIso(new Date(y, m - 1 + direction, 1))
+}
+
+async function loadBilanData() {
+  if (state.backend !== 'supabase' || !state.supabase || !state.membership) return
+  const month = bilanMonth(), end = bilanMonthEnd(), next = bilanNextMonth()
+  const [categories, timeTotals, history, subRevenue, newSubs, commissions, revenues, expenses, objectives] = await Promise.all([
+    state.supabase.from('time_categories').select('id,label,color,is_prospection,position').order('position', { ascending: true }),
+    state.supabase.from('monthly_time_totals').select('category_id,minutes').eq('period_month', month),
+    state.supabase.from('status_history').select('to_status').gte('changed_at', month).lt('changed_at', next),
+    state.supabase.from('monthly_subscription_revenue').select('subscription_id,amount').eq('period_month', month),
+    state.supabase.from('subscriptions').select('id').gte('started_on', month).lte('started_on', end),
+    state.supabase.from('commissions').select('amount').eq('period_month', month),
+    state.supabase.from('revenues').select('amount').gte('received_on', month).lte('received_on', end),
+    state.supabase.from('expenses').select('amount').gte('spent_on', month).lte('spent_on', end),
+    state.supabase.from('objectives').select('*').eq('period_month', month)
+      .order('position', { ascending: true }).order('created_at', { ascending: true }),
+  ])
+  const answers = [categories, timeTotals, history, subRevenue, newSubs, commissions, revenues, expenses, objectives]
+  const failed = answers.find(r => r.error)
+  if (failed) { state.bilanError = timeErrorMessage(failed.error); state.bilanLoaded = true; return }
+  state.bilanError = ''
+
+  const cats = categories.data || []
+  const totals = timeTotals.data || []
+  const minutesPar = new Map(totals.map(r => [r.category_id, Number(r.minutes) || 0]))
+  const minutes = totals.reduce((t, r) => t + (Number(r.minutes) || 0), 0)
+  const minutesProspection = cats.filter(c => c.is_prospection)
+    .reduce((t, c) => t + (minutesPar.get(c.id) || 0), 0)
+  const parCategorie = cats
+    .map(c => ({ label: c.label, color: c.color, prospection: !!c.is_prospection, minutes: minutesPar.get(c.id) || 0 }))
+    .filter(r => r.minutes > 0)
+    .sort((a, b) => b.minutes - a.minutes)
+
+  const moves = history.data || []
+  const started = new Set((newSubs.data || []).map(r => r.id))
+  const revenueRows = subRevenue.data || []
+  const abonnements = sum(revenueRows, 'amount')
+  const commissionsTotal = sum(commissions.data || [], 'amount')
+  const ponctuel = sum(revenues.data || [], 'amount')
+  const depenses = sum(expenses.data || [], 'amount')
+  const ca = abonnements + commissionsTotal + ponctuel
+  const marge = ca - depenses
+  const heures = minutes / 60
+
+  // Les memes mesures que l'ecran Objectifs, mais pour LE mois du bilan :
+  // sans cela, un objectif de septembre serait juge sur les chiffres de
+  // decembre.
+  const mesures = {
+    heures,
+    heures_prospection: minutesProspection / 60,
+    contacts: moves.filter(r => r.to_status === 'Contacté').length,
+    prospects_gagnes: moves.filter(r => r.to_status === 'Gagné').length,
+    abonnements_souscrits: started.size,
+    mrr_nouveau: revenueRows.filter(r => started.has(r.subscription_id))
+      .reduce((t, r) => t + (Number(r.amount) || 0), 0),
+    commissions: commissionsTotal,
+    ca_total: ca,
+    marge,
+  }
+  const objectifs = (objectives.data || []).map(o => ({
+    ...o,
+    atteint: objectiveReached(o, mesures),
+    mesure: o.kind === 'manuel' ? null : mesures[o.kind] ?? null,
+  }))
+
+  state.bilan = {
+    month, minutes, heures, minutesProspection, parCategorie, mesures,
+    abonnements, commissions: commissionsTotal, ponctuel, depenses, ca, marge,
+    tauxHoraire: heures ? marge / heures : null,
+    coutHoraire: heures ? depenses / heures : null,
+    contactes: mesures.contacts,
+    gagnes: mesures.prospects_gagnes,
+    perdus: moves.filter(r => r.to_status === 'Perdu').length,
+    nouveauxAbonnements: started.size,
+    mrrNouveau: mesures.mrr_nouveau,
+    objectifs,
+    tauxObjectifs: objectifs.length
+      ? Math.round((objectifs.filter(o => o.atteint).length / objectifs.length) * 100)
+      : null,
+  }
+  state.bilanLoaded = true
+}
+
+function bilanEstVide(b) {
+  return !b.minutes && !b.ca && !b.depenses && !b.objectifs.length
+    && !b.contactes && !b.gagnes && !b.perdus
+}
+
+/* --- Rendu --- */
+
+function bilanBarre(label, minutes, total, couleur) {
+  const part = total ? Math.round((minutes / total) * 100) : 0
+  return `<div class="time-bar">
+    <span class="time-bar-label">${esc(label)}</span>
+    <span class="time-bar-track"><span class="time-bar-fill" style="width:${part}%;background:${attr(couleur || '#8A94A6')}"></span></span>
+    <span class="time-bar-value">${esc(formatMinutes(minutes))} · ${part} %</span>
+  </div>`
+}
+
+function renderBilanTemps(b) {
+  if (!b.minutes) {
+    return `<section class="finance-block"><h3>Où est passé le temps</h3>
+      <p class="empty-table">Aucune heure saisie ce mois-là.</p></section>`
+  }
+  const partProspection = Math.round((b.minutesProspection / b.minutes) * 100)
+  return `<section class="finance-block"><h3>Où est passé le temps</h3>
+    <p class="muted"><strong>${esc(formatMinutes(b.minutes))}</strong> au total, dont ${esc(formatMinutes(b.minutesProspection))} de prospection (${partProspection} %).</p>
+    <div class="time-bars">${b.parCategorie.map(r => bilanBarre(r.label, r.minutes, b.minutes, r.color)).join('')}</div>
+  </section>`
+}
+
+function renderBilanArgent(b) {
+  const ligne = (label, montant, classe = '') =>
+    `<tr class="${classe}"><td>${esc(label)}</td><td class="bilan-chiffre">${esc(formatMoney(montant))}</td></tr>`
+  return `<section class="finance-block"><h3>D’où vient l’argent</h3>
+    <table class="prospect-table bilan-table"><tbody>
+      ${ligne('Abonnements', b.abonnements)}
+      ${ligne('Commissions sur collaborations', b.commissions)}
+      ${b.ponctuel ? ligne('Recettes ponctuelles', b.ponctuel) : ''}
+      ${ligne('Chiffre d’affaires', b.ca, 'bilan-somme')}
+      ${ligne('Dépenses', -b.depenses)}
+      ${ligne('Marge', b.marge, b.marge < 0 ? 'bilan-somme bilan-negatif' : 'bilan-somme')}
+    </tbody></table>
+    <p class="muted">${b.heures
+      ? `Marge rapportée aux ${esc(formatMinutes(b.minutes))} saisies : <strong>${esc(formatMoney(b.tauxHoraire))} de l’heure</strong>, pour un coût de ${esc(formatMoney(b.coutHoraire))} de l’heure.`
+      : 'Sans heures saisies, le taux horaire réel ne peut pas être calculé.'}</p>
+  </section>`
+}
+
+function renderBilanProspection(b) {
+  const cartes = [
+    [b.contactes, `Passés en « ${statusLabel('Contacté')} »`],
+    [b.gagnes, `Passés en « ${statusLabel('Gagné')} »`],
+    [b.perdus, `Passés en « ${statusLabel('Perdu')} »`],
+    [b.nouveauxAbonnements, 'Abonnements souscrits'],
+  ]
+  return `<section class="finance-block"><h3>La prospection</h3>
+    <div class="useful-metrics bilan-metrics">
+      ${cartes.map(([n, label]) => `<div class="mini-card"><span>${esc(label)}</span><strong>${n}</strong></div>`).join('')}
+    </div>
+    <p class="muted">Compté au moment du changement de statut, pas sur l’état d’aujourd’hui : un prospect gagné en octobre reste au bilan d’octobre.${b.mrrNouveau ? ` Les abonnements du mois apportent ${esc(formatMoney(b.mrrNouveau))} de revenu mensuel.` : ''}</p>
+  </section>`
+}
+
+function renderBilanObjectifs(b) {
+  if (!b.objectifs.length) {
+    return `<section class="finance-block"><h3>Les objectifs</h3>
+      <p class="empty-table">Aucun objectif posé pour ce mois-là.</p></section>`
+  }
+  const ligne = o => {
+    const kind = objectiveKind(o.kind)
+    const detail = o.kind === 'manuel'
+      ? (o.atteint ? 'Coché' : 'Pas coché')
+      : `${esc(formatObjectiveValue(o.kind, o.mesure || 0))} sur ${esc(formatObjectiveValue(o.kind, o.target || 0))}`
+    return `<tr><td>${esc(o.label)}</td><td class="muted">${esc(kind.label)}</td>
+      <td class="bilan-chiffre">${detail}</td>
+      <td><span class="${o.atteint ? 'bilan-ok' : 'bilan-rate'}">${o.atteint ? 'Atteint' : 'Pas atteint'}</span></td></tr>`
+  }
+  const tenus = b.objectifs.filter(o => o.atteint).length
+  return `<section class="finance-block"><h3>Les objectifs</h3>
+    <p class="muted"><strong>${tenus} sur ${b.objectifs.length}</strong> tenus, soit ${b.tauxObjectifs} %.</p>
+    <table class="prospect-table"><tbody>${b.objectifs.map(ligne).join('')}</tbody></table>
+  </section>`
+}
+
+function renderBilan() {
+  if (state.backend !== 'supabase') {
+    return `<section class="panel today-panel"><h2>Bilan</h2><p class="muted">Le bilan nécessite la connexion à Supabase. Il n’est pas disponible en mode local.</p></section>`
+  }
+  const b = state.bilan
+  const entete = `<div class="section-heading">
+      <div><h2>Bilan</h2><p class="muted">${esc(monthLabelFr(bilanMonth()))}</p></div>
+      <div class="quick-actions">
+        <button class="btn" type="button" data-bilan="prev" aria-label="Mois précédent">‹</button>
+        <button class="btn" type="button" data-bilan="current">Ce mois</button>
+        <button class="btn" type="button" data-bilan="next" aria-label="Mois suivant">›</button>
+      </div>
+    </div>
+    ${state.bilanError ? `<p class="time-error">${esc(state.bilanError)}</p>` : ''}`
+
+  if (!b || !state.bilanLoaded) {
+    return `<section class="panel today-panel time-panel" data-panel="bilan">${entete}
+      <p class="muted">Lecture du mois…</p></section>`
+  }
+  if (bilanEstVide(b)) {
+    return `<section class="panel today-panel time-panel" data-panel="bilan">${entete}
+      <div class="time-empty"><p>Rien à raconter pour ${esc(monthLabelFr(bilanMonth()))}.</p>
+      <p class="muted">Le bilan ne saisit rien lui-même : il relit les heures, les recettes, les dépenses, les changements de statut et les objectifs du mois.</p></div></section>`
+  }
+  return `<section class="panel today-panel time-panel" data-panel="bilan">${entete}
+    <div class="useful-metrics bilan-metrics">
+      <div class="mini-card"><span>Chiffre d’affaires</span><strong>${esc(formatMoney(b.ca))}</strong><small>${esc(formatMoney(b.abonnements))} abonnements · ${esc(formatMoney(b.commissions))} commissions</small></div>
+      <div class="mini-card"><span>Marge</span><strong class="${b.marge < 0 ? 'finance-negative' : ''}">${esc(formatMoney(b.marge))}</strong><small>${esc(formatMoney(b.depenses))} de dépenses</small></div>
+      <div class="mini-card"><span>Temps travaillé</span><strong>${esc(formatMinutes(b.minutes))}</strong><small>${b.minutes ? `dont ${esc(formatMinutes(b.minutesProspection))} de prospection` : 'aucune heure saisie'}</small></div>
+      <div class="mini-card"><span>Objectifs tenus</span><strong>${b.tauxObjectifs === null ? '—' : `${b.tauxObjectifs} %`}</strong><small>${b.objectifs.length ? `${b.objectifs.filter(o => o.atteint).length} sur ${b.objectifs.length}` : 'aucun objectif posé'}</small></div>
+    </div>
+    ${renderBilanTemps(b)}
+    ${renderBilanArgent(b)}
+    ${renderBilanProspection(b)}
+    ${renderBilanObjectifs(b)}
+  </section>`
+}
+
+/* --- Actions --- */
+
+app.addEventListener('click', async event => {
+  const node = event.target.closest('[data-bilan]')
+  if (!node) return
+  const action = node.dataset.bilan
+  if (action === 'prev') shiftBilanMonth(-1)
+  else if (action === 'next') shiftBilanMonth(1)
+  else if (action === 'current') state.bilanAnchor = todayIso()
+  else return
+  state.bilanLoaded = false
+  render()
+  try { await loadBilanData() } catch (error) { state.bilanError = timeErrorMessage(error) }
+  render()
+})
+
 function renderAppShell() {
   const dueCount = getDueReminders(state.prospects, todayIso()).length
   const name = userDisplayName()
   const initialsValue = initials(name || state.session?.user?.email || 'U')
-  const content = state.view === 'objectifs' ? renderObjectifs() : state.view === 'finances' ? renderFinances() : state.view === 'temps' ? renderTemps() : state.view === 'today' ? renderToday() : state.view === 'settings' ? renderSettings() : state.view === 'pipeline' ? renderPipeline() : state.view === 'reminders' ? renderReminders() : state.view === 'calendar' ? renderAgenda() : renderDashboard()
+  const content = state.view === 'bilan' ? renderBilan() : state.view === 'objectifs' ? renderObjectifs() : state.view === 'finances' ? renderFinances() : state.view === 'temps' ? renderTemps() : state.view === 'today' ? renderToday() : state.view === 'settings' ? renderSettings() : state.view === 'pipeline' ? renderPipeline() : state.view === 'reminders' ? renderReminders() : state.view === 'calendar' ? renderAgenda() : renderDashboard()
   return `<header class="app-topbar">
       <div class="top-brand">
         <img src="${DOVOZO_LOGO}" alt="Logo Dovozo" />
@@ -3212,6 +3480,7 @@ function renderAppShell() {
           <button type="button" class="nav-btn ${state.view === 'temps' ? 'active' : ''}" data-action="nav" data-view="temps" title="Temps">${SVG.clock}<span class="nav-label">Temps</span></button>
           <button type="button" class="nav-btn ${state.view === 'finances' ? 'active' : ''}" data-action="nav" data-view="finances" title="Finances">${SVG.banknote}<span class="nav-label">Finances</span></button>
           <button type="button" class="nav-btn ${state.view === 'objectifs' ? 'active' : ''}" data-action="nav" data-view="objectifs" title="Objectifs">${SVG.target}<span class="nav-label">Objectifs</span></button>
+          <button type="button" class="nav-btn ${state.view === 'bilan' ? 'active' : ''}" data-action="nav" data-view="bilan" title="Bilan">${SVG.report}<span class="nav-label">Bilan</span></button>
         </nav>
       </div>
 
