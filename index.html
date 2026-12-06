@@ -889,6 +889,24 @@ body.has-expanded::after { content:""; position:fixed; inset:0; background:rgba(
 .obj-actions{display:flex;gap:6px}
 .obj-actions .btn{padding:5px 10px;font-size:12px}
 @media(max-width:1100px){.obj-metrics{grid-template-columns:1fr}.obj-row{grid-template-columns:1fr;gap:8px}}
+
+/* Barre d'onglets : les huit rubriques sur une seule ligne, icone + texte.
+   Au-dessus de 1100 px elles tiennent cote a cote ; en dessous, la regle
+   existante les fait passer sous la marque, ou elles ont toute la largeur. */
+@media(min-width:1101px){
+  .top-nav{flex-wrap:nowrap !important;gap:3px !important;padding:4px !important}
+  .top-nav .nav-btn{flex-shrink:0 !important;padding:0 10px !important}
+  .nav-label-full{display:none}
+  .nav-label-short{display:inline}
+}
+/* Au large, « Tableau de bord » en entier ; plus serre, « Accueil ». */
+@media(min-width:1500px){.nav-label-full{display:inline}.nav-label-short{display:none}}
+/* Place reprise a la marque puis aux onglets eux-memes, plutot qu'au texte. */
+@media(min-width:1101px) and (max-width:1340px){.brand-copy{display:none !important}}
+@media(min-width:1101px) and (max-width:1240px){
+  .top-nav .nav-btn{padding:0 8px !important;font-size:12.5px}
+  .top-nav .nav-btn svg{width:16px;height:16px}
+}
 </style>
 </head>
 <body>
@@ -1192,6 +1210,7 @@ const SVG = {
   refresh: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 7v5h-5"/><path d="M4 17v-5h5"/><path d="M6.1 9A7 7 0 0 1 18 6l2 6M4 12l2 6a7 7 0 0 0 11.9-3"/></svg>',
   document: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2h8l4 4v16H6z"/><path d="M14 2v5h5M9 13h6M9 17h6"/></svg>',
   trophy: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 4h8v4a4 4 0 0 1-8 0z"/><path d="M6 5H3v2c0 3 2 5 5 5M18 5h3v2c0 3-2 5-5 5M12 12v5M8 21h8M10 17h4"/></svg>',
+  banknote: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.6"/><path d="M5.5 12h.01M18.5 12h.01" stroke-linecap="round"/></svg>',
   target: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>',
   x: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 5 14 14M19 5 5 19"/></svg>',
   clock: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v6l4 2"/></svg>',
@@ -2959,7 +2978,7 @@ function renderAppShell() {
           <button type="button" class="nav-btn ${state.view === 'reminders' ? 'active' : ''}" data-action="nav" data-view="reminders">${SVG.calendar}<span class="nav-label">Relances</span>${dueCount ? `<span class="nav-count">${dueCount}</span>` : ''}</button>
           <button type="button" class="nav-btn ${state.view === 'calendar' ? 'active' : ''}" data-action="nav" data-view="calendar" title="Agenda">${SVG.calendar}<span class="nav-label">Agenda</span></button>
           <button type="button" class="nav-btn ${state.view === 'temps' ? 'active' : ''}" data-action="nav" data-view="temps" title="Temps">${SVG.clock}<span class="nav-label">Temps</span></button>
-          <button type="button" class="nav-btn ${state.view === 'finances' ? 'active' : ''}" data-action="nav" data-view="finances" title="Finances">${SVG.trophy}<span class="nav-label">Finances</span></button>
+          <button type="button" class="nav-btn ${state.view === 'finances' ? 'active' : ''}" data-action="nav" data-view="finances" title="Finances">${SVG.banknote}<span class="nav-label">Finances</span></button>
           <button type="button" class="nav-btn ${state.view === 'objectifs' ? 'active' : ''}" data-action="nav" data-view="objectifs" title="Objectifs">${SVG.target}<span class="nav-label">Objectifs</span></button>
         </nav>
       </div>
