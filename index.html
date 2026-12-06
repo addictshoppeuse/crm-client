@@ -326,13 +326,15 @@ button.kpi-card.active-filter { outline:3px solid rgba(45,45,45,.16); outline-of
 .kanban-toolbar { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:14px; }
 .kanban-toolbar h2 { margin:0; font-size:20px; }
 .kanban-scroll { overflow-x:auto; padding-bottom:6px; }
-.kanban { display:grid; grid-template-columns:repeat(8, minmax(230px, 1fr)); gap:12px; min-width:1910px; }
-.kanban-column { border:1px solid var(--line); background:#fafbfc; border-radius:10px; padding:10px; min-height:390px; }
-.kanban-column-head { border-radius:8px; padding:10px 11px; display:flex; justify-content:space-between; align-items:center; font-weight:750; margin-bottom:9px; }
-.kanban-card { width:100%; border:1px solid var(--line); background:#fff; border-radius:9px; padding:11px; text-align:left; margin-bottom:8px; box-shadow:0 2px 8px rgba(30,36,48,.035); }
+.kanban { display:grid; grid-template-columns:repeat(var(--colonnes,8), minmax(0,1fr)); gap:9px; min-width:0; }
+.kanban-column { border:1px solid var(--line); background:#fafbfc; border-radius:10px; padding:7px; min-height:390px; min-width:0; }
+.kanban-column-head { border-radius:8px; padding:8px; display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:12px; font-weight:750; margin-bottom:8px; }
+.kanban-column-head span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.kanban-card { width:100%; min-width:0; border:1px solid var(--line); background:#fff; border-radius:9px; padding:8px; font-size:12.5px; text-align:left; margin-bottom:7px; box-shadow:0 2px 8px rgba(30,36,48,.035); }
+.kanban-card strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .kanban-card:hover { border-color:#c9cdd5; }
 .kanban-card strong { display:block; margin-bottom:5px; }
-.kanban-card span { display:block; color:var(--muted); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.kanban-card span { display:block; color:var(--muted); font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 
 /* Reminders */
 .reminder-summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-bottom:16px; }
@@ -834,7 +836,7 @@ body.has-expanded::after { content:""; position:fixed; inset:0; background:rgba(
 }
 
 .muted{color:var(--muted);line-height:1.6}.priority-badge,.late-badge{display:inline-block;padding:3px 8px;border-radius:20px;font-size:11px;font-weight:750;white-space:nowrap}.priority-high{background:#fff0df;color:#8c4400}.priority-normal{background:#eef0f4;color:#495366}.priority-low{background:#eaf3ef;color:#346654}.late-badge{background:transparent;border:1px solid #e3b3af;color:#9a2525;font-weight:650;padding:2px 7px}.is-overdue{box-shadow:inset 3px 0 #c54438}.prospect-table tr.is-overdue td{background:inherit}.advanced-filters{display:flex;gap:12px;align-items:end;flex-wrap:wrap;padding:18px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}.advanced-filters .field{min-width:140px;flex:1}.quick-actions,.settings-actions{display:flex;gap:8px;flex-wrap:wrap}.quick-actions a.btn{text-decoration:none}.detail-form{display:grid;gap:14px}.detail-section h3{margin:0 0 12px;font-size:14px}.detail-section p{overflow-wrap:anywhere}.activity-history{max-height:320px;overflow:auto}.activity-history article{border-left:2px solid var(--line);padding:2px 0 12px 12px;margin-bottom:12px}.history-heading{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}.history-heading time{font-size:11px;color:var(--muted)}.activity-history p{margin:8px 0 0;white-space:pre-wrap;font-size:12px;line-height:1.6}.useful-metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:18px 0}.useful-metrics .mini-card{border:1px solid var(--line);text-align:left;background:var(--card);color:var(--text);font:inherit}.mini-card small{color:var(--muted);font-size:10px;line-height:1.5}.today-panel{padding:24px}.section-heading{display:flex;justify-content:space-between;align-items:center;gap:16px}.today-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}.today-grid h3{font-size:14px}.today-card{display:grid;gap:8px;padding:16px;margin:12px 0;width:100%;text-align:left;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--text)}.today-card>span,.today-card small{color:var(--muted);font-size:12px}.settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}.settings-card{padding:24px}.settings-card h2{font-size:18px;margin:0 0 12px}.settings-card h3{margin-top:30px;font-size:15px}.data-settings{grid-column:1/-1}.status-name{margin-bottom:12px}.pipeline-setting{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding:8px 0}.pipeline-setting label{flex:1}.pipeline-sort{width:auto}.app-topbar{flex-wrap:wrap}.main-nav{overflow-x:auto;max-width:100%}.detail-panel{overflow:hidden}.filter-popover{min-width:240px}.detail-actions{flex-wrap:wrap}.today-card:focus-visible,.kanban-card:focus-visible{outline:3px solid var(--focus)}
-@media(max-width:1100px){.useful-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.today-grid{grid-template-columns:1fr}.app-topbar{gap:12px}.top-brand{flex-shrink:0}.main-nav{order:3;width:100%;justify-content:flex-start}.top-actions{margin-left:auto}.nav-btn{flex-shrink:0}.nav-label{display:inline!important}.workspace{grid-template-columns:1fr}.detail-panel{width:100%;position:static}.kanban-toolbar{flex-wrap:wrap}}
+@media(max-width:1100px){.kanban{grid-template-columns:repeat(var(--colonnes,8),minmax(188px,1fr));min-width:max-content}.useful-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.today-grid{grid-template-columns:1fr}.app-topbar{gap:12px}.top-brand{flex-shrink:0}.main-nav{order:3;width:100%;justify-content:flex-start}.top-actions{margin-left:auto}.nav-btn{flex-shrink:0}.nav-label{display:inline!important}.workspace{grid-template-columns:1fr}.detail-panel{width:100%;position:static}.kanban-toolbar{flex-wrap:wrap}}
 @media(max-width:600px){.page{padding:16px 10px}.page-head{align-items:flex-start;gap:12px}.current-date{font-size:11px}.useful-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.settings-grid{grid-template-columns:1fr}.settings-card,.today-panel{padding:18px}.settings-actions .btn{width:100%;justify-content:center}.app-topbar{padding:12px;position:relative}.brand-subtitle{display:none}.top-actions{gap:7px}.nav-btn{padding:10px;font-size:12px}.main-nav{gap:3px}.table-scroll{max-width:100%;overflow:auto}.modal{width:calc(100vw - 16px);max-height:calc(100dvh - 24px)}.modal-body{padding:16px}.form-grid{grid-template-columns:1fr}.span-2{grid-column:auto}.activity-row{flex-wrap:wrap;display:flex}.activity-row input{min-width:0;width:100%}.detail-actions .btn{flex:1}.advanced-filters .field{min-width:125px}.kanban-toolbar .quick-actions{width:100%}.pipeline-sort{flex:1;min-width:120px}.top-search-wrap{position:static}.top-search-popover{position:absolute;top:60px;right:10px;left:10px;width:auto}.top-search-expanded{max-width:100%}.two-col{grid-template-columns:1fr 1fr}.settings-grid .data-settings{grid-column:auto}}
 /* Navigation accessible sans défilement horizontal. */
 .top-nav-wrap{min-width:0}.top-nav{max-width:100%;overflow-x:auto;justify-content:flex-start}.kanban{min-width:0}.kanban-column{background:var(--card)}.kanban-card{background:var(--card);color:var(--text)}.kanban-card .priority-badge{display:inline-block}.app-topbar{grid-template-columns:auto minmax(0,1fr) auto!important;gap:16px!important}
@@ -1007,34 +1009,58 @@ body.has-expanded::after { content:""; position:fixed; inset:0; background:rgba(
 
 /* ------------------------------------------------------------------
    Haut de l'accueil : un ruban a la place des neuf cartes de statut.
-   Chaque segment occupe la largeur que son statut pese. Les statuts a
-   zero passent en legende : lisibles, mais sans prendre une carte
-   chacun. Tout reste cliquable pour filtrer, comme les cartes avant.
+   Chaque segment occupe la largeur que son statut pese, et les huit
+   tiennent sur une seule ligne : ceux a zero se reduisent a une
+   pastille. Tout reste cliquable pour filtrer, comme les cartes avant.
    ------------------------------------------------------------------ */
+
+/* ------------------------------------------------------------------
+   Barres de defilement violettes sur toutes les pages. Firefox lit
+   scrollbar-color, Chromium et Safari lisent ::-webkit-scrollbar : les
+   deux sont ecrits pour que la couleur ne depende pas du navigateur.
+   ------------------------------------------------------------------ */
+html{scrollbar-width:thin;scrollbar-color:var(--focus) transparent}
+*{scrollbar-width:thin;scrollbar-color:var(--focus) transparent}
+::-webkit-scrollbar{width:11px;height:11px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-corner{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--focus);border-radius:9px;
+  border:3px solid transparent;background-clip:content-box;min-height:34px}
+::-webkit-scrollbar-thumb:hover{background:#573c82;background-clip:content-box}
+
 .ruban-zone{margin:0 0 14px}
 .ruban{display:flex;gap:3px;padding:3px;margin:0 0 9px;
   background:var(--kpi-bg);border:1px solid var(--pc-trait);border-radius:13px}
 .ruban-seg{display:grid;gap:1px;align-content:center;justify-items:start;
-  min-width:104px;padding:11px 12px;border:1px solid transparent;border-radius:9px;
-  font:inherit;text-align:left;cursor:pointer}
-.ruban-seg b{font-size:19px;font-weight:800;line-height:1.1}
-.ruban-seg span{font-size:11.5px;font-weight:700;white-space:nowrap;
+  padding:10px 9px;border:1px solid transparent;border-radius:9px;
+  font:inherit;text-align:left;cursor:pointer;overflow:hidden}
+/* Un statut qui compte garde de quoi afficher son nom en entier, meme
+   quand il ne pese qu'un prospect face a vingt. */
+.ruban-seg:not(.ruban-zero){min-width:104px}
+.ruban-seg b{display:flex;align-items:center;font-size:18px;font-weight:800;line-height:1.15}
+.ruban-seg b i{display:none}
+.ruban-seg span{font-size:11px;font-weight:700;white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .ruban-seg:hover{filter:brightness(.97)}
 .ruban-seg.actif{border-color:currentColor;box-shadow:inset 0 0 0 1px currentColor}
 .ruban-vide{flex:1;cursor:default;background:var(--pc-fond);color:var(--pc-pale)}
-.ruban-legende{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;
-  padding:0 4px;font-size:12px;color:var(--muted)}
-.ruban-zero{border:0;background:transparent;font:inherit;font-size:12px;color:var(--muted);
-  padding:3px 6px;border-radius:7px;cursor:pointer;display:inline-flex;align-items:center}
-.ruban-zero:hover{background:var(--pc-fond);color:var(--text)}
-.ruban-zero.actif{background:var(--pc-choisi);color:var(--text);font-weight:700}
-.ruban-zero i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:7px}
-.ruban-total{margin-left:auto;border:0;background:transparent;font:inherit;font-size:12px;
-  color:var(--muted);padding:3px 8px;border-radius:7px;cursor:pointer}
-.ruban-total b{color:var(--text);font-weight:800}
-.ruban-total:hover{background:var(--pc-fond)}
-.ruban-total.actif{background:var(--pc-choisi);color:var(--text)}
+/* Un statut a zero garde sa place dans la ligne, mais ne prend que le
+   strict minimum : une pastille de couleur, le zero, son nom. */
+.ruban-seg.ruban-zero{flex:0 1 auto;background:transparent;color:var(--pc-pale);
+  padding:10px 8px}
+.ruban-seg.ruban-zero b{font-size:14px;font-weight:700}
+.ruban-seg.ruban-zero b i{display:inline-block;width:8px;height:8px;border-radius:3px;
+  margin-right:5px;opacity:.5}
+.ruban-seg.ruban-zero span{font-weight:600}
+.ruban-seg.ruban-zero:hover{background:var(--pc-fond);color:var(--text);filter:none}
+.ruban-seg.ruban-zero.actif{background:var(--pc-choisi);color:var(--text)}
+.ruban-total{flex:0 0 auto;display:grid;gap:1px;align-content:center;justify-items:start;
+  margin-left:4px;padding:10px 12px;border:1px solid var(--pc-trait);border-radius:9px;
+  background:var(--pc-fond);color:var(--muted);font:inherit;text-align:left;cursor:pointer}
+.ruban-total b{display:block;font-size:18px;font-weight:800;line-height:1.15;color:var(--text)}
+.ruban-total span{font-size:11px;font-weight:700;white-space:nowrap}
+.ruban-total:hover{background:var(--pc-survol)}
+.ruban-total.actif{background:var(--pc-choisi);border-color:var(--pc-choisi-trait);color:var(--text)}
 
 /* Trois chiffres au lieu de cinq, et chacun dit ce qu'il compte. */
 .useful-metrics.metrics-accueil{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -1463,7 +1489,7 @@ async function loadDemo() {
  state.demoActivities=readLocal('dovozo-activities',[]);state.demoHistory=readLocal('dovozo-history',[]);
  if(!Array.isArray(state.demoActivities))state.demoActivities=[];if(!Array.isArray(state.demoHistory))state.demoHistory=[];
  state.profiles=[];state.session={user:{id:'demo-user',email:'',user_metadata:{full_name:''}}};
- state.selectedId=state.prospects[0]?.id||null;state.loading=false;
+ state.selectedId=null;state.loading=false;
  persistDemo();
 }
 
@@ -1566,7 +1592,9 @@ async function loadRemote(resubscribe = true) {
   if (settings.error) throw settings.error
   state.prospects = result.data || []
   if (settings.data) applySharedSettings(settings.data)
-  if (!state.selectedId || !state.prospects.some(p => p.id === state.selectedId)) state.selectedId = state.prospects[0]?.id || null
+  // On n'ouvre jamais une fiche tout seul : sans fiche, la liste prend
+  // toute la largeur. On lache seulement une selection devenue caduque.
+  if (state.selectedId && !state.prospects.some(p => p.id === state.selectedId)) state.selectedId = null
   if (resubscribe && !state.realtimeChannels.length) subscribeToOrganization()
 }
 // Champs modifiés mais pas encore enregistrés (valeur différente de celle affichée au dernier rendu).
@@ -1776,7 +1804,7 @@ async function deleteProspect(id) {
     if (error) throw error
     await loadRemote()
   }
-  state.selectedId = state.prospects[0]?.id || null
+  state.selectedId = null
   state.editor = null
   toast('Prospect supprimé.')
   render()
@@ -1877,26 +1905,28 @@ function renderAuth() {
 function renderKpis() {
   const counts = countByStatus(state.prospects)
   const total = state.prospects.length
-  const presents = STATUSES.filter(status => counts[status] > 0)
-  const absents = STATUSES.filter(status => !counts[status])
   const tousActif = state.statusFilter === 'Tous' || !state.statusFilter
+  // Tous les statuts sur la meme ligne, meme ceux a zero : on cherche un
+  // statut la ou on l'a toujours vu, pas dans une legende a part. Ceux qui
+  // comptent prennent la place qu'ils pesent, les autres le strict minimum.
   const segment = status => {
+    const n = counts[status] || 0
     const actif = state.statusFilter === status
-    const part = Math.round((counts[status] / (total || 1)) * 100)
-    return `<button type="button" class="ruban-seg${actif ? ' actif' : ''}" style="flex:${counts[status]};${statusStyle(status)}"
-      data-action="kpi-filter" data-status="${attr(status)}" aria-pressed="${actif}"
-      title="${attr(statusLabel(status))} : ${counts[status]} prospect${counts[status] > 1 ? 's' : ''}, ${part} % du total">
-      <b>${counts[status]}</b><span>${esc(statusLabel(status))}</span></button>`
+    const part = Math.round((n / (total || 1)) * 100)
+    const titre = n
+      ? `${statusLabel(status)} : ${n} prospect${n > 1 ? 's' : ''}, ${part} % du total`
+      : `${statusLabel(status)} : aucun prospect`
+    return `<button type="button" class="ruban-seg${actif ? ' actif' : ''}${n ? '' : ' ruban-zero'}"
+      style="${n ? `flex:${n};` : ''}${n ? statusStyle(status) : ''}"
+      data-action="kpi-filter" data-status="${attr(status)}" aria-pressed="${actif}" title="${attr(titre)}">
+      <b>${n ? `<i style="background:${attr((STATUS_META[status] || {}).bg || '#eee')}"></i>` : ''}${n}</b>
+      <span>${esc(statusLabel(status))}</span></button>`
   }
   const vide = `<div class="ruban-seg ruban-vide"><b>0</b><span>Aucun prospect</span></div>`
   return `<section class="ruban-zone" aria-label="Indicateurs pipeline">
-    <div class="ruban">${presents.map(segment).join('') || vide}</div>
-    <div class="ruban-legende">
-      ${absents.map(status => `<button type="button" class="ruban-zero${state.statusFilter === status ? ' actif' : ''}"
-        data-action="kpi-filter" data-status="${attr(status)}" aria-pressed="${state.statusFilter === status}">
-        <i style="background:${attr((STATUS_META[status] || {}).bg || '#eee')}"></i>${esc(statusLabel(status))} 0</button>`).join('')}
-      <button type="button" class="ruban-total${tousActif ? ' actif' : ''}" data-action="kpi-filter" data-status="Tous" aria-pressed="${tousActif}">
-        <b>${total}</b> prospect${total > 1 ? 's' : ''} au total</button>
+    <div class="ruban">${total ? STATUSES.map(segment).join('') : vide}
+      <button type="button" class="ruban-total${tousActif ? ' actif' : ''}" data-action="kpi-filter" data-status="Tous" aria-pressed="${tousActif}"
+        title="Afficher tous les prospects"><b>${total}</b><span>au total</span></button>
     </div>
   </section>`
 }
@@ -1992,7 +2022,7 @@ function renderDashboard() {
 function renderPipeline() {
  const filtered=sortProspects(advancedFilter(filterProspects(state.prospects,state.query,state.statusFilter)),PIPELINE_PREFS.sort,PIPELINE_PREFS.direction),counts=countByStatus(filtered);
  const columns=PIPELINE_PREFS.order.filter(s=>!PIPELINE_PREFS.hidden.includes(s));
- return `${renderKpis()}<section class="panel kanban-panel${panelClass('pipeline')}" data-panel="pipeline"><div class="kanban-toolbar"><div><h2>Pipeline commercial</h2><p class="muted">${filtered.length} prospects · ${columns.length} colonnes affichées</p></div>${expandButton('pipeline')}<div class="quick-actions"><select class="select-input pipeline-sort" data-pipeline-sort="sort" aria-label="Tri du pipeline">${[['company','Entreprise'],['priority','Priorité'],['reminder_date','Prochaine relance'],['next_meeting','Rendez-vous'],['updated_at','Dernière modification']].map(([v,l])=>`<option value="${v}"${selected(v,PIPELINE_PREFS.sort)}>${l}</option>`).join('')}</select><select class="select-input pipeline-sort" data-pipeline-sort="direction" aria-label="Sens du tri"><option value="asc"${selected('asc',PIPELINE_PREFS.direction)}>Croissant</option><option value="desc"${selected('desc',PIPELINE_PREFS.direction)}>Décroissant</option></select><button class="btn" data-action="toggle-filter">Filtres</button><button class="btn" data-action="nav" data-view="settings">Colonnes</button><button class="btn btn-ajouter" data-action="add-prospect">Ajouter un prospect</button></div></div>${state.filterOpen?renderFilters():''}<div class="kanban-scroll"><div class="kanban" style="grid-template-columns:repeat(${Math.max(1,columns.length)},minmax(235px,1fr))">${columns.map(s=>`<section class="kanban-column"><div class="kanban-column-head" style="${statusStyle(s)}"><span>${esc(statusLabel(s))}</span><span>${counts[s]}</span></div>${filtered.filter(p=>p.status===s).map(p=>`<button class="kanban-card${overdueProspect(p)?' is-overdue':''}" data-action="pipeline-select" data-id="${attr(p.id)}"><strong>${esc(p.company)}</strong><span>${esc(p.contact_name||'Contact à compléter')}${p.contact_role?' · '+esc(p.contact_role):''}</span>${priorityBadge(p)}<span>Relance : ${formatDateFr(nextReminderDate(p))}</span>${overdueProspect(p)?'<span class="late-badge">En retard</span>':''}</button>`).join('')||'<p class="empty-table">Aucun prospect</p>'}</section>`).join('')||'<p class="empty-table">Toutes les colonnes sont masquées. Retrouvez-les dans Paramètres.</p>'}</div></div></section>`;
+ return `${renderKpis()}<section class="panel kanban-panel${panelClass('pipeline')}" data-panel="pipeline"><div class="kanban-toolbar"><div><h2>Pipeline commercial</h2><p class="muted">${filtered.length} prospects · ${columns.length} colonnes affichées</p></div>${expandButton('pipeline')}<div class="quick-actions"><select class="select-input pipeline-sort" data-pipeline-sort="sort" aria-label="Tri du pipeline">${[['company','Entreprise'],['priority','Priorité'],['reminder_date','Prochaine relance'],['next_meeting','Rendez-vous'],['updated_at','Dernière modification']].map(([v,l])=>`<option value="${v}"${selected(v,PIPELINE_PREFS.sort)}>${l}</option>`).join('')}</select><select class="select-input pipeline-sort" data-pipeline-sort="direction" aria-label="Sens du tri"><option value="asc"${selected('asc',PIPELINE_PREFS.direction)}>Croissant</option><option value="desc"${selected('desc',PIPELINE_PREFS.direction)}>Décroissant</option></select><button class="btn" data-action="toggle-filter">Filtres</button><button class="btn" data-action="nav" data-view="settings">Colonnes</button><button class="btn btn-ajouter" data-action="add-prospect">Ajouter un prospect</button></div></div>${state.filterOpen?renderFilters():''}<div class="kanban-scroll"><div class="kanban" style="--colonnes:${Math.max(1,columns.length)}">${columns.map(s=>`<section class="kanban-column"><div class="kanban-column-head" style="${statusStyle(s)}"><span>${esc(statusLabel(s))}</span><span>${counts[s]}</span></div>${filtered.filter(p=>p.status===s).map(p=>`<button class="kanban-card${overdueProspect(p)?' is-overdue':''}" data-action="pipeline-select" data-id="${attr(p.id)}"><strong>${esc(p.company)}</strong><span>${esc(p.contact_name||'Contact à compléter')}${p.contact_role?' · '+esc(p.contact_role):''}</span>${priorityBadge(p)}<span>Relance : ${formatDateFr(nextReminderDate(p))}</span>${overdueProspect(p)?'<span class="late-badge">En retard</span>':''}</button>`).join('')||'<p class="empty-table">Aucun prospect</p>'}</section>`).join('')||'<p class="empty-table">Toutes les colonnes sont masquées. Retrouvez-les dans Paramètres.</p>'}</div></div></section>`;
 }
 
 function addDaysIso(days, from = todayIso()) {
@@ -2516,8 +2546,8 @@ app.addEventListener('click', async event => {
 
 const FINANCE_DEFAULT_PLANS = [
   { label: 'Gratuit', price_monthly: 0, price_yearly: 0, commission_rate: 15, is_custom: false, position: 0 },
-  { label: 'Starter', price_monthly: 124, price_yearly: 1490, commission_rate: 10, is_custom: false, position: 1 },
-  { label: 'Pro', price_monthly: 208, price_yearly: 2490, commission_rate: 10, is_custom: false, position: 2 },
+  { label: 'Starter', price_monthly: 149, price_yearly: 1490, commission_rate: 10, is_custom: false, position: 1 },
+  { label: 'Pro', price_monthly: 249, price_yearly: 2490, commission_rate: 10, is_custom: false, position: 2 },
   { label: 'Agence', price_monthly: null, price_yearly: null, commission_rate: 0, is_custom: true, position: 3 },
 ]
 
@@ -2631,6 +2661,29 @@ function renderFinanceSummary() {
   </div>`
 }
 
+function renderPlans() {
+  const plans = state.plans.filter(p => !p.archived)
+  if (!plans.length) return ''
+  const ligne = plan => {
+    if (plan.is_custom) {
+      return `<tr><td><b>${esc(plan.label)}</b></td><td>Sur devis</td><td>Sur devis</td>
+        <td>${plan.commission_rate ? plan.commission_rate + ' %' : 'Sur devis'}</td></tr>`
+    }
+    const mensuel = Number(plan.price_monthly) || 0
+    const annuel = Number(plan.price_yearly) || 0
+    // Deux mois offerts : l'annee coute dix mensualites. On affiche aussi ce
+    // que cela revient par mois, parce que c'est le chiffre qu'on compare.
+    return `<tr><td><b>${esc(plan.label)}</b></td>
+      <td>${mensuel ? formatMoney(mensuel) + ' / mois' : 'Gratuit'}</td>
+      <td>${annuel ? `${formatMoney(annuel)} / an <small>soit ${formatMoney(annuel / 12)} par mois</small>` : 'Gratuit'}</td>
+      <td>${plan.commission_rate} %</td></tr>`
+  }
+  return `<section class="finance-block"><h3>Mes offres</h3>
+    <p class="muted">Le prix mensuel est sans engagement. Avec engagement, deux mois sont offerts : l’annee vaut dix mensualites. Les collaborations sponsorisees sont commissionnees au taux de l’offre.</p>
+    <table class="prospect-table"><thead><tr><th>Offre</th><th>Sans engagement</th><th>Avec engagement</th><th>Commission</th></tr></thead>
+    <tbody>${plans.map(ligne).join('')}</tbody></table></section>`
+}
+
 function renderSubscriptions() {
   const plans = state.plans.filter(p => !p.archived)
   const active = state.subscriptions.filter(s => !s.ended_on)
@@ -2643,7 +2696,7 @@ function renderSubscriptions() {
     return `<tr${s.ended_on ? ' class="finance-ended"' : ''}>
       <td>${esc(financeProspectName(s.prospect_id))}</td>
       <td>${esc(plan?.label || '—')}</td>
-      <td>${s.billing_period === 'annuel' ? 'Annuel' : 'Mensuel'}</td>
+      <td>${s.billing_period === 'annuel' ? 'Annuel, engagé' : 'Mensuel, libre'}</td>
       <td>${formatMoney(subscriptionMonthlyAmount(s))} / mois</td>
       <td>${commissionRateFor(s)} %</td>
       <td>${formatDateFr(s.started_on)}${s.ended_on ? ` → ${formatDateFr(s.ended_on)}` : ''}</td>
@@ -2654,7 +2707,7 @@ function renderSubscriptions() {
     <form class="time-form" data-finance-form="subscription">
       <label class="field"><span>Client</span><select class="select-input" name="prospect_id" required><option value="">Choisir…</option>${prospectOptions}</select></label>
       <label class="field"><span>Offre</span><select class="select-input" name="plan_id" required>${plans.map(p => `<option value="${attr(p.id)}">${esc(p.label)}</option>`).join('')}</select></label>
-      <label class="field"><span>Rythme</span><select class="select-input" name="billing_period"><option value="mensuel">Mensuel</option><option value="annuel">Annuel</option></select></label>
+      <label class="field"><span>Rythme</span><select class="select-input" name="billing_period"><option value="mensuel">Mensuel, sans engagement</option><option value="annuel">Annuel, avec engagement</option></select></label>
       <label class="field"><span>Montant si sur devis</span><input class="text-input" name="amount_override" inputmode="decimal" placeholder="Agence" /></label>
       <label class="field"><span>Début</span><input class="text-input" type="date" name="started_on" value="${attr(todayIso())}" required /></label>
       <button class="btn btn-dark" type="submit">Ajouter</button>
@@ -2731,7 +2784,7 @@ function renderFinances() {
     return `<section class="panel today-panel time-panel"><div class="section-heading"><div><h2>Finances</h2></div></div>
       <div class="time-empty"><p>Aucune offre enregistrée.</p>
       <button class="btn btn-dark" data-finance="seed-plans" type="button">Créer mes offres de départ</button>
-      <p class="muted">Gratuit (0 €, commission 15 %), Starter (124 €/mois ou 1 490 €/an, 10 %), Pro (208 €/mois ou 2 490 €/an, 10 %), Agence (sur devis). Modifiables ensuite.</p></div></section>`
+      <p class="muted">Sans engagement : Gratuit (0 €, commission 15 %), Starter (149 €/mois, 10 %), Pro (249 €/mois, 10 %). Avec engagement, deux mois offerts : Starter 1 490 €/an (124 €/mois), Pro 2 490 €/an (208 €/mois). Agence sur devis. Modifiables ensuite.</p></div></section>`
   }
   return `<section class="panel today-panel time-panel" data-panel="finances">
     <div class="section-heading">
@@ -2744,6 +2797,7 @@ function renderFinances() {
     </div>
     ${state.financeError ? `<p class="time-error">${esc(state.financeError)}</p>` : ''}
     ${renderFinanceSummary()}
+    ${renderPlans()}
     ${renderSubscriptions()}
     ${renderCommissions()}
     ${renderExpenses()}
