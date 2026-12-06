@@ -866,6 +866,16 @@ body.has-expanded::after { content:""; position:fixed; inset:0; background:rgba(
 .time-table td{vertical-align:middle}
 .time-on-prospect p{margin:0}
 @media(max-width:1100px){.time-metrics{grid-template-columns:1fr}.time-form .time-note{grid-column:auto}.time-bar{grid-template-columns:1fr;gap:4px}}
+.finance-metrics{grid-template-columns:repeat(5,minmax(0,1fr))}
+.finance-block{margin:26px 0}
+.finance-block h3{font-size:15px;margin:0 0 6px}
+.finance-block>.muted{margin:0 0 14px;font-size:12px}
+.finance-block table{margin-top:14px}
+.finance-inline{display:flex;gap:8px;align-items:center}
+.finance-inline .text-input{max-width:130px}
+.finance-negative{color:#9a2525}
+.finance-ended td{opacity:.55}
+@media(max-width:1100px){.finance-metrics{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -1142,6 +1152,16 @@ const state = {
   timeLoaded: false,
   timeError: '',
   timeProspectMinutes: {},
+  plans: [],
+  subscriptions: [],
+  subRevenue: [],
+  commissions: [],
+  revenues: [],
+  expenses: [],
+  financeMinutes: [],
+  financeAnchor: todayIso(),
+  financeLoaded: false,
+  financeError: '',
 }
 
 const SVG = {
@@ -2258,11 +2278,365 @@ app.addEventListener('submit', async event => {
     if (button) button.disabled = false
   }
 })
+
+// Chargement a l'ouverture de l'onglet : sans cela, les ecrans Temps et
+// Finances s'affichent vides tant qu'on n'a pas change de periode.
+app.addEventListener('click', async event => {
+  const node = event.target.closest('[data-action="nav"]')
+  if (!node) return
+  try {
+    if (node.dataset.view === 'temps' && !state.timeLoaded) { await loadTimeData(); render() }
+    if (node.dataset.view === 'finances' && !state.financeLoaded) { await loadFinanceData(); render() }
+  } catch (error) {
+    toast(timeErrorMessage(error), true)
+  }
+})
+/* ------------------------------------------------------------------
+   Finances : deux flux de revenus, l'abonnement (lissé mois par mois)
+   et la commission sur les collaborations payées. Les dépenses donnent
+   la marge ; croisée aux heures saisies, elle donne le taux horaire réel.
+   ------------------------------------------------------------------ */
+
+const FINANCE_DEFAULT_PLANS = [
+  { label: 'Gratuit', price_monthly: 0, price_yearly: 0, commission_rate: 15, is_custom: false, position: 0 },
+  { label: 'Starter', price_monthly: 149, price_yearly: 1490, commission_rate: 10, is_custom: false, position: 1 },
+  { label: 'Pro', price_monthly: 249, price_yearly: 2490, commission_rate: 10, is_custom: false, position: 2 },
+  { label: 'Agence', price_monthly: null, price_yearly: null, commission_rate: 0, is_custom: true, position: 3 },
+]
+
+function formatMoney(amount) {
+  return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(Number(amount) || 0)
+}
+
+function monthKey(value) { return `${String(value).slice(0, 7)}-01` }
+
+function monthLabelFr(key) {
+  const [y, m] = String(key).split('-').map(Number)
+  return new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' })
+    .format(new Date(y, m - 1, 1)).replace(/^./, c => c.toUpperCase())
+}
+
+function financeMonth() { return monthKey(state.financeAnchor || todayIso()) }
+
+function financeMonthEnd() {
+  const [y, m] = financeMonth().split('-').map(Number)
+  return todayIso(new Date(y, m, 0))
+}
+
+function shiftFinanceMonth(direction) {
+  const [y, m] = financeMonth().split('-').map(Number)
+  state.financeAnchor = todayIso(new Date(y, m - 1 + direction, 1))
+}
+
+async function loadFinanceData() {
+  if (state.backend !== 'supabase' || !state.supabase || !state.membership) return
+  const month = financeMonth(), end = financeMonthEnd()
+  const [plans, subs, subRevenue, commissions, revenues, expenses, minutes] = await Promise.all([
+    state.supabase.from('plans').select('*').order('position', { ascending: true }),
+    state.supabase.from('subscriptions').select('*').lte('started_on', end)
+      .or(`ended_on.is.null,ended_on.gte.${month}`),
+    state.supabase.from('monthly_subscription_revenue').select('*').eq('period_month', month),
+    state.supabase.from('commissions').select('*').eq('period_month', month),
+    state.supabase.from('revenues').select('*').gte('received_on', month).lte('received_on', end),
+    state.supabase.from('expenses').select('*').gte('spent_on', month).lte('spent_on', end),
+    state.supabase.from('time_entries').select('minutes,prospect_id').gte('entry_date', month).lte('entry_date', end),
+  ])
+  const failed = [plans, subs, subRevenue, commissions, revenues, expenses, minutes].find(r => r.error)
+  if (failed) { state.financeError = timeErrorMessage(failed.error); state.financeLoaded = true; return }
+  state.financeError = ''
+  state.plans = plans.data || []
+  state.subscriptions = subs.data || []
+  state.subRevenue = subRevenue.data || []
+  state.commissions = commissions.data || []
+  state.revenues = revenues.data || []
+  state.expenses = expenses.data || []
+  state.financeMinutes = minutes.data || []
+  state.financeLoaded = true
+}
+
+async function seedPlans() {
+  const { error } = await state.supabase.from('plans').insert(FINANCE_DEFAULT_PLANS)
+  if (error) throw error
+  await loadFinanceData()
+}
+
+function planById(id) { return state.plans.find(p => p.id === id) || null }
+
+function subscriptionMonthlyAmount(sub) {
+  const row = state.subRevenue.find(r => r.subscription_id === sub.id)
+  if (row) return Number(row.amount) || 0
+  const plan = planById(sub.plan_id)
+  const base = sub.billing_period === 'annuel'
+    ? (sub.amount_override ?? plan?.price_yearly ?? 0) / 12
+    : (sub.amount_override ?? plan?.price_monthly ?? 0)
+  return Math.round((Number(base) || 0) * 100) / 100
+}
+
+function commissionRateFor(sub) {
+  if (sub?.commission_rate_override != null) return Number(sub.commission_rate_override)
+  return Number(planById(sub?.plan_id)?.commission_rate ?? 0)
+}
+
+function sum(rows, key) { return rows.reduce((t, r) => t + (Number(r[key]) || 0), 0) }
+
+function financeTotals() {
+  const abonnements = sum(state.subRevenue, 'amount')
+  const commissions = sum(state.commissions, 'amount')
+  const ponctuel = sum(state.revenues, 'amount')
+  const depenses = sum(state.expenses, 'amount')
+  const revenu = abonnements + commissions + ponctuel
+  const minutes = state.financeMinutes.reduce((t, r) => t + (Number(r.minutes) || 0), 0)
+  const heures = minutes / 60
+  return {
+    abonnements, commissions, ponctuel, depenses, revenu,
+    marge: revenu - depenses,
+    heures,
+    coutHoraire: heures ? depenses / heures : null,
+    tauxHoraire: heures ? (revenu - depenses) / heures : null,
+    mrr: state.subscriptions.filter(s => !s.ended_on).reduce((t, s) => t + subscriptionMonthlyAmount(s), 0),
+  }
+}
+
+function financeProspectName(id) {
+  return state.prospects.find(p => p.id === id)?.company || 'Client supprimé'
+}
+
+/* --- Rendu --- */
+
+function renderFinanceSummary() {
+  const t = financeTotals()
+  return `<div class="useful-metrics finance-metrics">
+    <div class="mini-card"><span>Revenu du mois</span><strong>${formatMoney(t.revenu)}</strong><small>${formatMoney(t.abonnements)} abonnements · ${formatMoney(t.commissions)} commissions${t.ponctuel ? ` · ${formatMoney(t.ponctuel)} ponctuel` : ''}</small></div>
+    <div class="mini-card"><span>Dépenses</span><strong>${formatMoney(t.depenses)}</strong></div>
+    <div class="mini-card"><span>Marge</span><strong class="${t.marge < 0 ? 'finance-negative' : ''}">${formatMoney(t.marge)}</strong></div>
+    <div class="mini-card"><span>Revenu récurrent mensuel</span><strong>${formatMoney(t.mrr)}</strong><small>abonnements actifs aujourd’hui</small></div>
+    <div class="mini-card"><span>Taux horaire réel</span><strong class="${t.tauxHoraire != null && t.tauxHoraire < 0 ? 'finance-negative' : ''}">${t.tauxHoraire == null ? '—' : formatMoney(t.tauxHoraire) + ' / h'}</strong><small>${t.heures ? `marge ÷ ${formatMinutes(Math.round(t.heures * 60))}` : 'aucune heure saisie ce mois'}</small></div>
+  </div>`
+}
+
+function renderSubscriptions() {
+  const plans = state.plans.filter(p => !p.archived)
+  const active = state.subscriptions.filter(s => !s.ended_on)
+  const ended = state.subscriptions.filter(s => s.ended_on)
+  const prospectOptions = state.prospects
+    .filter(p => !active.some(s => s.prospect_id === p.id))
+    .map(p => `<option value="${attr(p.id)}">${esc(p.company)}</option>`).join('')
+  const row = s => {
+    const plan = planById(s.plan_id)
+    return `<tr${s.ended_on ? ' class="finance-ended"' : ''}>
+      <td>${esc(financeProspectName(s.prospect_id))}</td>
+      <td>${esc(plan?.label || '—')}</td>
+      <td>${s.billing_period === 'annuel' ? 'Annuel' : 'Mensuel'}</td>
+      <td>${formatMoney(subscriptionMonthlyAmount(s))} / mois</td>
+      <td>${commissionRateFor(s)} %</td>
+      <td>${formatDateFr(s.started_on)}${s.ended_on ? ` → ${formatDateFr(s.ended_on)}` : ''}</td>
+      <td>${s.ended_on ? '' : `<button class="btn" type="button" data-finance="end-sub" data-id="${attr(s.id)}">Résilier</button>`}</td></tr>`
+  }
+  return `<section class="finance-block"><h3>Abonnements</h3>
+    <p class="muted">Enregistrez la souscription une fois : le revenu se calcule tout seul, mois après mois. Un abonnement annuel compte un douzième par mois.</p>
+    <form class="time-form" data-finance-form="subscription">
+      <label class="field"><span>Client</span><select class="select-input" name="prospect_id" required><option value="">Choisir…</option>${prospectOptions}</select></label>
+      <label class="field"><span>Offre</span><select class="select-input" name="plan_id" required>${plans.map(p => `<option value="${attr(p.id)}">${esc(p.label)}</option>`).join('')}</select></label>
+      <label class="field"><span>Rythme</span><select class="select-input" name="billing_period"><option value="mensuel">Mensuel</option><option value="annuel">Annuel</option></select></label>
+      <label class="field"><span>Montant si sur devis</span><input class="text-input" name="amount_override" inputmode="decimal" placeholder="Agence" /></label>
+      <label class="field"><span>Début</span><input class="text-input" type="date" name="started_on" value="${attr(todayIso())}" required /></label>
+      <button class="btn btn-dark" type="submit">Ajouter</button>
+    </form>
+    ${active.length || ended.length
+      ? `<table class="prospect-table"><thead><tr><th>Client</th><th>Offre</th><th>Rythme</th><th>Par mois</th><th>Commission</th><th>Période</th><th></th></tr></thead><tbody>${[...active, ...ended].map(row).join('')}</tbody></table>`
+      : '<p class="empty-table">Aucun abonnement enregistré.</p>'}
+  </section>`
+}
+
+function renderCommissions() {
+  const month = financeMonth()
+  const active = state.subscriptions.filter(s => !s.ended_on || s.ended_on >= month)
+  if (!active.length) return `<section class="finance-block"><h3>Commissions du mois</h3><p class="empty-table">Enregistrez d’abord un abonnement.</p></section>`
+  return `<section class="finance-block"><h3>Commissions du mois</h3>
+    <p class="muted">Saisissez le volume de collaborations payées : la commission se calcule au taux de l’offre. Un client gratuit ne paie pas d’abonnement mais porte le taux le plus élevé.</p>
+    <table class="prospect-table"><thead><tr><th>Client</th><th>Taux</th><th>Collaborations payées</th><th>Commission</th></tr></thead><tbody>
+    ${active.map(s => {
+      const existing = state.commissions.find(c => c.prospect_id === s.prospect_id)
+      const rate = commissionRateFor(s)
+      return `<tr><td>${esc(financeProspectName(s.prospect_id))}</td><td>${rate} %</td>
+        <td><form class="finance-inline" data-finance-form="commission" data-prospect="${attr(s.prospect_id)}" data-rate="${rate}" data-id="${attr(existing?.id || '')}">
+          <input class="text-input" name="collaborations_amount" inputmode="decimal" placeholder="0" value="${attr(existing?.collaborations_amount ?? '')}" />
+          <button class="btn" type="submit">Enregistrer</button></form></td>
+        <td>${existing ? formatMoney(existing.amount) : '—'}</td></tr>`
+    }).join('')}
+    </tbody></table></section>`
+}
+
+function renderExpenses() {
+  return `<section class="finance-block"><h3>Dépenses du mois</h3>
+    <form class="time-form" data-finance-form="expense">
+      <label class="field"><span>Date</span><input class="text-input" type="date" name="spent_on" value="${attr(financeMonth())}" required /></label>
+      <label class="field"><span>Libellé</span><input class="text-input" name="label" placeholder="Abonnement outil, publicité…" required /></label>
+      <label class="field"><span>Catégorie</span><input class="text-input" name="category" placeholder="Divers" /></label>
+      <label class="field"><span>Montant</span><input class="text-input" name="amount" inputmode="decimal" required /></label>
+      <button class="btn btn-dark" type="submit">Ajouter</button>
+    </form>
+    ${state.expenses.length
+      ? `<table class="prospect-table"><thead><tr><th>Date</th><th>Libellé</th><th>Catégorie</th><th>Montant</th><th></th></tr></thead><tbody>${state.expenses.map(e => `<tr><td>${formatDateFr(e.spent_on)}</td><td>${esc(e.label)}</td><td>${esc(e.category)}</td><td>${formatMoney(e.amount)}</td><td><button class="btn btn-icon" type="button" data-finance="delete-expense" data-id="${attr(e.id)}" title="Supprimer" aria-label="Supprimer">×</button></td></tr>`).join('')}</tbody></table>`
+      : '<p class="empty-table">Aucune dépense ce mois.</p>'}
+  </section>`
+}
+
+function renderClientValue() {
+  const month = financeMonth()
+  const t = financeTotals()
+  const rows = new Map()
+  const bump = (id, field, value) => {
+    if (!id) return
+    const row = rows.get(id) || { abonnement: 0, commission: 0, minutes: 0 }
+    row[field] += value
+    rows.set(id, row)
+  }
+  for (const r of state.subRevenue) bump(r.prospect_id, 'abonnement', Number(r.amount) || 0)
+  for (const c of state.commissions) bump(c.prospect_id, 'commission', Number(c.amount) || 0)
+  for (const m of state.financeMinutes) bump(m.prospect_id, 'minutes', Number(m.minutes) || 0)
+  if (!rows.size) return ''
+  const list = [...rows.entries()]
+    .map(([id, r]) => ({ id, ...r, revenu: r.abonnement + r.commission, cout: t.coutHoraire == null ? null : (r.minutes / 60) * t.coutHoraire }))
+    .sort((a, b) => b.revenu - a.revenu)
+  return `<section class="finance-block"><h3>Valeur par client — ${esc(monthLabelFr(month))}</h3>
+    <p class="muted">Abonnement et commissions additionnés, face au temps passé valorisé au coût horaire du mois.</p>
+    <table class="prospect-table"><thead><tr><th>Client</th><th>Abonnement</th><th>Commissions</th><th>Revenu</th><th>Temps</th><th>Coût estimé</th></tr></thead><tbody>
+    ${list.map(r => `<tr><td>${esc(financeProspectName(r.id))}</td><td>${formatMoney(r.abonnement)}</td><td>${formatMoney(r.commission)}</td><td><strong>${formatMoney(r.revenu)}</strong></td><td>${formatMinutes(r.minutes)}</td><td>${r.cout == null ? '—' : formatMoney(r.cout)}</td></tr>`).join('')}
+    </tbody></table></section>`
+}
+
+function renderFinances() {
+  if (state.backend !== 'supabase') {
+    return `<section class="panel today-panel"><h2>Finances</h2><p class="muted">Les finances nécessitent la connexion à Supabase. Elles ne sont pas disponibles en mode local.</p></section>`
+  }
+  if (!state.plans.length && state.financeLoaded && !state.financeError) {
+    return `<section class="panel today-panel time-panel"><div class="section-heading"><div><h2>Finances</h2></div></div>
+      <div class="time-empty"><p>Aucune offre enregistrée.</p>
+      <button class="btn btn-dark" data-finance="seed-plans" type="button">Créer mes offres de départ</button>
+      <p class="muted">Gratuit (0 €, commission 15 %), Starter (149 €/mois ou 1 490 €/an, 10 %), Pro (249 €/mois ou 2 490 €/an, 10 %), Agence (sur devis). Modifiables ensuite.</p></div></section>`
+  }
+  return `<section class="panel today-panel time-panel" data-panel="finances">
+    <div class="section-heading">
+      <div><h2>Finances</h2><p class="muted">${esc(monthLabelFr(financeMonth()))}</p></div>
+      <div class="quick-actions">
+        <button class="btn" type="button" data-finance="prev" aria-label="Mois précédent">‹</button>
+        <button class="btn" type="button" data-finance="current">Ce mois</button>
+        <button class="btn" type="button" data-finance="next" aria-label="Mois suivant">›</button>
+      </div>
+    </div>
+    ${state.financeError ? `<p class="time-error">${esc(state.financeError)}</p>` : ''}
+    ${renderFinanceSummary()}
+    ${renderSubscriptions()}
+    ${renderCommissions()}
+    ${renderExpenses()}
+    ${renderClientValue()}
+  </section>`
+}
+
+/* --- Actions --- */
+
+function parseMontant(value) {
+  const raw = String(value ?? '').trim().replace(/\s/g, '').replace('€', '').replace(',', '.')
+  if (!raw) return null
+  const n = Number(raw)
+  if (!Number.isFinite(n) || n < 0) return null
+  return Math.round(n * 100) / 100
+}
+
+app.addEventListener('click', async event => {
+  const node = event.target.closest('[data-finance]')
+  if (!node || node.tagName === 'SELECT') return
+  const action = node.dataset.finance
+  try {
+    if (action === 'prev' || action === 'next') {
+      shiftFinanceMonth(action === 'next' ? 1 : -1)
+      await loadFinanceData(); render()
+    } else if (action === 'current') {
+      state.financeAnchor = todayIso()
+      await loadFinanceData(); render()
+    } else if (action === 'seed-plans') {
+      node.disabled = true
+      await seedPlans(); render()
+      toast('Offres créées.')
+    } else if (action === 'end-sub') {
+      const { error } = await state.supabase.from('subscriptions')
+        .update({ ended_on: todayIso() }).eq('id', node.dataset.id)
+      if (error) throw error
+      await loadFinanceData(); render()
+      toast('Abonnement résilié aujourd’hui.')
+    } else if (action === 'delete-expense') {
+      const { error } = await state.supabase.from('expenses').delete().eq('id', node.dataset.id)
+      if (error) throw error
+      await loadFinanceData(); render()
+      toast('Dépense supprimée.')
+    }
+  } catch (error) {
+    toast(timeErrorMessage(error), true)
+  }
+})
+
+app.addEventListener('submit', async event => {
+  const form = event.target
+  const kind = form?.dataset?.financeForm
+  if (!kind) return
+  event.preventDefault()
+  const data = new FormData(form)
+  const button = form.querySelector('[type="submit"]')
+  if (button) button.disabled = true
+  try {
+    if (kind === 'subscription') {
+      const override = parseMontant(data.get('amount_override'))
+      const { error } = await state.supabase.from('subscriptions').insert({
+        prospect_id: data.get('prospect_id'),
+        plan_id: data.get('plan_id'),
+        billing_period: String(data.get('billing_period') || 'mensuel'),
+        amount_override: override,
+        started_on: String(data.get('started_on') || todayIso()),
+      })
+      if (error) throw error
+      toast('Abonnement enregistré.')
+    } else if (kind === 'commission') {
+      const volume = parseMontant(data.get('collaborations_amount'))
+      if (volume === null) { toast('Montant non compris.', true); return }
+      const rate = Number(form.dataset.rate) || 0
+      const payload = {
+        prospect_id: form.dataset.prospect,
+        period_month: financeMonth(),
+        collaborations_amount: volume,
+        amount: Math.round(volume * rate) / 100,
+      }
+      const existingId = form.dataset.id
+      const { error } = existingId
+        ? await state.supabase.from('commissions').update(payload).eq('id', existingId)
+        : await state.supabase.from('commissions').insert(payload)
+      if (error) throw error
+      toast('Commission enregistrée.')
+    } else if (kind === 'expense') {
+      const amount = parseMontant(data.get('amount'))
+      if (amount === null) { toast('Montant non compris.', true); return }
+      const { error } = await state.supabase.from('expenses').insert({
+        spent_on: String(data.get('spent_on') || todayIso()),
+        label: String(data.get('label') || '').trim(),
+        category: String(data.get('category') || '').trim() || 'Divers',
+        amount,
+      })
+      if (error) throw error
+      toast('Dépense enregistrée.')
+    }
+    await loadFinanceData()
+    render()
+  } catch (error) {
+    toast(timeErrorMessage(error), true)
+  } finally {
+    if (button) button.disabled = false
+  }
+})
 function renderAppShell() {
   const dueCount = getDueReminders(state.prospects, todayIso()).length
   const name = userDisplayName()
   const initialsValue = initials(name || state.session?.user?.email || 'U')
-  const content = state.view === 'temps' ? renderTemps() : state.view === 'today' ? renderToday() : state.view === 'settings' ? renderSettings() : state.view === 'pipeline' ? renderPipeline() : state.view === 'reminders' ? renderReminders() : state.view === 'calendar' ? renderAgenda() : renderDashboard()
+  const content = state.view === 'finances' ? renderFinances() : state.view === 'temps' ? renderTemps() : state.view === 'today' ? renderToday() : state.view === 'settings' ? renderSettings() : state.view === 'pipeline' ? renderPipeline() : state.view === 'reminders' ? renderReminders() : state.view === 'calendar' ? renderAgenda() : renderDashboard()
   return `<header class="app-topbar">
       <div class="top-brand">
         <img src="${DOVOZO_LOGO}" alt="Logo Dovozo" />
@@ -2280,6 +2654,7 @@ function renderAppShell() {
           <button type="button" class="nav-btn ${state.view === 'reminders' ? 'active' : ''}" data-action="nav" data-view="reminders">${SVG.calendar}<span class="nav-label">Relances</span>${dueCount ? `<span class="nav-count">${dueCount}</span>` : ''}</button>
           <button type="button" class="nav-btn ${state.view === 'calendar' ? 'active' : ''}" data-action="nav" data-view="calendar" title="Agenda">${SVG.calendar}<span class="nav-label">Agenda</span></button>
           <button type="button" class="nav-btn ${state.view === 'temps' ? 'active' : ''}" data-action="nav" data-view="temps" title="Temps">${SVG.clock}<span class="nav-label">Temps</span></button>
+          <button type="button" class="nav-btn ${state.view === 'finances' ? 'active' : ''}" data-action="nav" data-view="finances" title="Finances">${SVG.trophy}<span class="nav-label">Finances</span></button>
         </nav>
       </div>
 
