@@ -876,6 +876,19 @@ body.has-expanded::after { content:""; position:fixed; inset:0; background:rgba(
 .finance-negative{color:#9a2525}
 .finance-ended td{opacity:.55}
 @media(max-width:1100px){.finance-metrics{grid-template-columns:1fr}}
+.obj-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+.obj-row{display:grid;grid-template-columns:minmax(150px,1.6fr) 1fr auto auto;gap:14px;align-items:center;padding:13px 0;border-bottom:1px solid var(--line)}
+.obj-row:last-child{border-bottom:0}
+.obj-name{display:grid;gap:3px}
+.obj-name strong{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.obj-name small{color:var(--muted);font-size:11px}
+.obj-value{color:var(--muted);font-size:12px;white-space:nowrap}
+.obj-check{display:flex;gap:9px;align-items:center;font-size:13px;cursor:pointer}
+.obj-check input{width:17px;height:17px;accent-color:#3f7a12;cursor:pointer}
+.obj-done .obj-name strong{text-decoration:line-through;color:var(--muted)}
+.obj-actions{display:flex;gap:6px}
+.obj-actions .btn{padding:5px 10px;font-size:12px}
+@media(max-width:1100px){.obj-metrics{grid-template-columns:1fr}.obj-row{grid-template-columns:1fr;gap:8px}}
 </style>
 </head>
 <body>
@@ -1162,6 +1175,11 @@ const state = {
   financeAnchor: todayIso(),
   financeLoaded: false,
   financeError: '',
+  objectives: [],
+  objMeasures: null,
+  objAnchor: todayIso(),
+  objLoaded: false,
+  objError: '',
 }
 
 const SVG = {
@@ -1174,6 +1192,7 @@ const SVG = {
   refresh: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 7v5h-5"/><path d="M4 17v-5h5"/><path d="M6.1 9A7 7 0 0 1 18 6l2 6M4 12l2 6a7 7 0 0 0 11.9-3"/></svg>',
   document: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2h8l4 4v16H6z"/><path d="M14 2v5h5M9 13h6M9 17h6"/></svg>',
   trophy: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 4h8v4a4 4 0 0 1-8 0z"/><path d="M6 5H3v2c0 3 2 5 5 5M18 5h3v2c0 3-2 5-5 5M12 12v5M8 21h8M10 17h4"/></svg>',
+  target: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>',
   x: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 5 14 14M19 5 5 19"/></svg>',
   clock: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v6l4 2"/></svg>',
   users: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2"/><path d="M3 20c.6-4 2.5-6 6-6s5.4 2 6 6M15 15c3.3 0 5.3 1.6 6 5"/></svg>',
@@ -2287,6 +2306,7 @@ app.addEventListener('click', async event => {
   try {
     if (node.dataset.view === 'temps' && !state.timeLoaded) { await loadTimeData(); render() }
     if (node.dataset.view === 'finances' && !state.financeLoaded) { await loadFinanceData(); render() }
+    if (node.dataset.view === 'objectifs' && !state.objLoaded) { await loadObjectiveData(); render() }
   } catch (error) {
     toast(timeErrorMessage(error), true)
   }
@@ -2632,11 +2652,296 @@ app.addEventListener('submit', async event => {
     if (button) button.disabled = false
   }
 })
+/* ------------------------------------------------------------------
+   Objectifs : un objectif par ligne, mensuel et personnel.
+   Deux natures dans la meme liste. Un objectif « a cocher » se coche a
+   la main. Un objectif chiffre se mesure seul, a partir des ecrans
+   Temps, Finances et de l'historique des statuts : rien a ressaisir.
+   ------------------------------------------------------------------ */
+
+function objectiveKinds() {
+  return [
+    { value: 'manuel', label: 'À cocher moi-même', unit: null, hint: 'Rien à mesurer, je le coche quand c’est fait.' },
+    { value: 'heures', label: 'Heures travaillées', unit: 'h', hint: 'Total des heures saisies dans Temps.' },
+    { value: 'heures_prospection', label: 'Heures de prospection', unit: 'h', hint: 'Heures des catégories marquées prospection.' },
+    { value: 'contacts', label: `Prospects passés en « ${statusLabel('Contacté')} »`, unit: '', hint: 'Compté au moment du changement de statut.' },
+    { value: 'prospects_gagnes', label: `Prospects passés en « ${statusLabel('Gagné')} »`, unit: '', hint: 'Compté au moment du changement de statut.' },
+    { value: 'abonnements_souscrits', label: 'Abonnements souscrits', unit: '', hint: 'Abonnements démarrés dans le mois.' },
+    { value: 'mrr_nouveau', label: 'Nouveau revenu mensuel', unit: '€', hint: 'Abonnements démarrés dans le mois, ramenés au mois.' },
+    { value: 'commissions', label: 'Commissions du mois', unit: '€', hint: 'Commissions enregistrées dans Finances.' },
+    { value: 'ca_total', label: 'Chiffre d’affaires du mois', unit: '€', hint: 'Abonnements lissés + commissions + recettes ponctuelles.' },
+    { value: 'marge', label: 'Marge du mois', unit: '€', hint: 'Chiffre d’affaires moins les dépenses.' },
+  ]
+}
+
+function objectiveKind(value) {
+  return objectiveKinds().find(k => k.value === value) || objectiveKinds()[0]
+}
+
+function objMonth() { return monthKey(state.objAnchor || todayIso()) }
+
+function objMonthEnd() {
+  const [y, m] = objMonth().split('-').map(Number)
+  return todayIso(new Date(y, m, 0))
+}
+
+function objNextMonth() {
+  const [y, m] = objMonth().split('-').map(Number)
+  return todayIso(new Date(y, m, 1))
+}
+
+function shiftObjMonth(direction) {
+  const [y, m] = objMonth().split('-').map(Number)
+  state.objAnchor = todayIso(new Date(y, m - 1 + direction, 1))
+}
+
+async function loadObjectiveData() {
+  if (state.backend !== 'supabase' || !state.supabase || !state.membership) return
+  const month = objMonth(), end = objMonthEnd(), next = objNextMonth()
+  const [objectives, categories, timeTotals, history, subRevenue, newSubs, commissions, revenues, expenses] = await Promise.all([
+    state.supabase.from('objectives').select('*').eq('period_month', month)
+      .order('position', { ascending: true }).order('created_at', { ascending: true }),
+    state.supabase.from('time_categories').select('id,is_prospection'),
+    state.supabase.from('monthly_time_totals').select('category_id,minutes').eq('period_month', month),
+    state.supabase.from('status_history').select('to_status').gte('changed_at', month).lt('changed_at', next),
+    state.supabase.from('monthly_subscription_revenue').select('subscription_id,amount').eq('period_month', month),
+    state.supabase.from('subscriptions').select('id').gte('started_on', month).lte('started_on', end),
+    state.supabase.from('commissions').select('amount').eq('period_month', month),
+    state.supabase.from('revenues').select('amount').gte('received_on', month).lte('received_on', end),
+    state.supabase.from('expenses').select('amount').gte('spent_on', month).lte('spent_on', end),
+  ])
+  const answers = [objectives, categories, timeTotals, history, subRevenue, newSubs, commissions, revenues, expenses]
+  const failed = answers.find(r => r.error)
+  if (failed) { state.objError = timeErrorMessage(failed.error); state.objLoaded = true; return }
+  state.objError = ''
+  state.objectives = objectives.data || []
+
+  const prospection = new Set((categories.data || []).filter(c => c.is_prospection).map(c => c.id))
+  const totals = timeTotals.data || []
+  const minutes = totals.reduce((t, r) => t + (Number(r.minutes) || 0), 0)
+  const minutesProspection = totals.filter(r => prospection.has(r.category_id))
+    .reduce((t, r) => t + (Number(r.minutes) || 0), 0)
+  const moves = history.data || []
+  const started = new Set((newSubs.data || []).map(r => r.id))
+  const revenueRows = subRevenue.data || []
+  const abonnements = sum(revenueRows, 'amount')
+  const commissionsTotal = sum(commissions.data || [], 'amount')
+  const ponctuel = sum(revenues.data || [], 'amount')
+  const depenses = sum(expenses.data || [], 'amount')
+  const caTotal = abonnements + commissionsTotal + ponctuel
+
+  state.objMeasures = {
+    heures: minutes / 60,
+    heures_prospection: minutesProspection / 60,
+    contacts: moves.filter(r => r.to_status === 'Contacté').length,
+    prospects_gagnes: moves.filter(r => r.to_status === 'Gagné').length,
+    abonnements_souscrits: started.size,
+    mrr_nouveau: revenueRows.filter(r => started.has(r.subscription_id))
+      .reduce((t, r) => t + (Number(r.amount) || 0), 0),
+    commissions: commissionsTotal,
+    ca_total: caTotal,
+    marge: caTotal - depenses,
+  }
+  state.objLoaded = true
+}
+
+function formatObjectiveValue(kind, value) {
+  const unit = objectiveKind(kind).unit
+  const n = Number(value) || 0
+  if (unit === '€') return formatMoney(n)
+  if (unit === 'h') return `${n.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} h`
+  return String(Math.round(n))
+}
+
+function objectiveMeasure(kind) {
+  if (kind === 'manuel' || !state.objMeasures) return null
+  const value = state.objMeasures[kind]
+  return Number.isFinite(value) ? value : null
+}
+
+function objectiveReached(objective) {
+  if (objective.kind === 'manuel') return !!objective.done
+  const value = objectiveMeasure(objective.kind)
+  const target = Number(objective.target) || 0
+  if (value === null || !target) return false
+  return value >= target
+}
+
+function objectiveRate() {
+  if (!state.objectives.length) return null
+  const reached = state.objectives.filter(objectiveReached).length
+  return Math.round((reached / state.objectives.length) * 100)
+}
+
+/* --- Rendu --- */
+
+function renderObjectiveRow(objective) {
+  const kind = objectiveKind(objective.kind)
+  const reached = objectiveReached(objective)
+  let middle, value
+  if (objective.kind === 'manuel') {
+    middle = `<label class="obj-check"><input type="checkbox" data-obj-done="${attr(objective.id)}"${checked(reached)} />
+      <span>${reached ? 'Fait' : 'À faire'}</span></label>`
+    value = ''
+  } else {
+    const measured = objectiveMeasure(objective.kind)
+    const target = Number(objective.target) || 0
+    const pct = measured === null || !target
+      ? 0
+      : Math.max(0, Math.min(100, Math.round((measured / target) * 100)))
+    middle = `<span class="time-bar-track"><span class="time-bar-fill" style="width:${pct}%;background:${reached ? '#3f7a12' : 'var(--focus)'}"></span></span>`
+    value = measured === null
+      ? `cible ${esc(formatObjectiveValue(objective.kind, target))}`
+      : `${esc(formatObjectiveValue(objective.kind, measured))} / ${esc(formatObjectiveValue(objective.kind, target))} · ${pct} %`
+  }
+  return `<div class="obj-row${reached ? ' obj-done' : ''}">
+    <span class="obj-name"><strong>${esc(objective.label)}</strong><small>${esc(kind.label)}</small></span>
+    ${middle}
+    <span class="obj-value">${value}</span>
+    <span class="obj-actions">
+      ${reached ? '' : `<button class="btn" type="button" data-obj="carry" data-id="${attr(objective.id)}" title="Recopier sur ${attr(monthLabelFr(objNextMonth()))}">Reporter</button>`}
+      <button class="btn" type="button" data-obj="delete" data-id="${attr(objective.id)}">Supprimer</button>
+    </span>
+  </div>`
+}
+
+function renderObjectiveForm() {
+  return `<form class="time-form" data-obj-form="new">
+    <label class="field"><span>Objectif</span><input class="text-input" name="label" placeholder="Ex. 20 nouveaux contacts" maxlength="160" required /></label>
+    <label class="field"><span>Nature</span><select class="select-input" name="kind">
+      ${objectiveKinds().map(k => `<option value="${attr(k.value)}">${esc(k.label)}</option>`).join('')}
+    </select></label>
+    <label class="field"><span>Cible</span><input class="text-input" name="target" placeholder="Vide si à cocher" /></label>
+    <button class="btn btn-dark" type="submit">Ajouter</button>
+  </form>`
+}
+
+function renderObjectifs() {
+  if (state.backend !== 'supabase') {
+    return `<section class="panel today-panel"><h2>Objectifs</h2><p class="muted">Les objectifs nécessitent la connexion à Supabase. Ils ne sont pas disponibles en mode local.</p></section>`
+  }
+  const rate = objectiveRate()
+  const reached = state.objectives.filter(objectiveReached).length
+  const measures = state.objMeasures || {}
+  return `<section class="panel today-panel time-panel" data-panel="objectifs">
+    <div class="section-heading">
+      <div><h2>Objectifs</h2><p class="muted">${esc(monthLabelFr(objMonth()))}</p></div>
+      <div class="quick-actions">
+        <button class="btn" type="button" data-obj="prev" aria-label="Mois précédent">‹</button>
+        <button class="btn" type="button" data-obj="current">Ce mois</button>
+        <button class="btn" type="button" data-obj="next" aria-label="Mois suivant">›</button>
+      </div>
+    </div>
+    ${state.objError ? `<p class="time-error">${esc(state.objError)}</p>` : ''}
+    <div class="useful-metrics obj-metrics">
+      <div class="mini-card"><span>Taux d’atteinte</span><strong>${rate === null ? '—' : `${rate} %`}</strong><small>${reached} sur ${state.objectives.length}</small></div>
+      <div class="mini-card"><span>Heures du mois</span><strong>${esc(formatObjectiveValue('heures', measures.heures || 0))}</strong><small>dont ${esc(formatObjectiveValue('heures', measures.heures_prospection || 0))} de prospection</small></div>
+      <div class="mini-card"><span>Marge du mois</span><strong>${esc(formatMoney(measures.marge || 0))}</strong><small>${esc(formatMoney(measures.ca_total || 0))} de chiffre d’affaires</small></div>
+    </div>
+    ${renderObjectiveForm()}
+    ${state.objectives.length
+      ? `<section class="time-bars"><h3>Mes objectifs</h3>${state.objectives.map(renderObjectiveRow).join('')}</section>`
+      : `<div class="time-empty"><p>Aucun objectif pour ${esc(monthLabelFr(objMonth()))}.</p>
+         <p class="muted">Un objectif chiffré se mesure tout seul : heures, contacts, abonnements, commissions, chiffre d’affaires, marge. Un objectif « à cocher » se coche à la main.</p></div>`}
+  </section>`
+}
+
+/* --- Actions --- */
+
+app.addEventListener('click', async event => {
+  const node = event.target.closest('[data-obj]')
+  if (!node || node.tagName === 'SELECT') return
+  const action = node.dataset.obj
+  try {
+    if (action === 'prev' || action === 'next') {
+      shiftObjMonth(action === 'next' ? 1 : -1)
+      await loadObjectiveData(); render()
+    } else if (action === 'current') {
+      state.objAnchor = todayIso()
+      await loadObjectiveData(); render()
+    } else if (action === 'carry') {
+      const source = state.objectives.find(o => o.id === node.dataset.id)
+      if (!source) return
+      node.disabled = true
+      const { error } = await state.supabase.from('objectives').insert({
+        period_month: objNextMonth(),
+        label: source.label,
+        kind: source.kind,
+        target: source.target,
+        position: source.position,
+      })
+      if (error) throw error
+      toast(`Reporté sur ${monthLabelFr(objNextMonth()).toLowerCase()}.`)
+      node.disabled = false
+    } else if (action === 'delete') {
+      const { error } = await state.supabase.from('objectives').delete().eq('id', node.dataset.id)
+      if (error) throw error
+      await loadObjectiveData(); render()
+      toast('Objectif supprimé.')
+    }
+  } catch (error) {
+    toast(timeErrorMessage(error), true)
+  }
+})
+
+app.addEventListener('change', async event => {
+  const id = event.target?.dataset?.objDone
+  if (!id) return
+  const done = !!event.target.checked
+  try {
+    const { error } = await state.supabase.from('objectives').update({ done }).eq('id', id)
+    if (error) throw error
+    const objective = state.objectives.find(o => o.id === id)
+    if (objective) objective.done = done
+    render()
+  } catch (error) {
+    event.target.checked = !done
+    toast(timeErrorMessage(error), true)
+  }
+})
+
+app.addEventListener('submit', async event => {
+  const form = event.target
+  if (form?.dataset?.objForm !== 'new') return
+  event.preventDefault()
+  const data = new FormData(form)
+  const label = String(data.get('label') || '').trim()
+  const kind = String(data.get('kind') || 'manuel')
+  if (!label) { toast('Donnez un nom à l’objectif.', true); return }
+  let target = null
+  if (kind !== 'manuel') {
+    target = parseMontant(data.get('target'))
+    if (target === null || target <= 0) {
+      toast('Un objectif chiffré a besoin d’une cible. Exemples : 20, 120, 2500.', true)
+      return
+    }
+  }
+  const button = form.querySelector('[type="submit"]')
+  if (button) button.disabled = true
+  try {
+    const { error } = await state.supabase.from('objectives').insert({
+      period_month: objMonth(),
+      label,
+      kind,
+      target,
+      position: state.objectives.length,
+    })
+    if (error) throw error
+    await loadObjectiveData()
+    render()
+    toast('Objectif ajouté.')
+  } catch (error) {
+    toast(timeErrorMessage(error), true)
+  } finally {
+    if (button) button.disabled = false
+  }
+})
+
 function renderAppShell() {
   const dueCount = getDueReminders(state.prospects, todayIso()).length
   const name = userDisplayName()
   const initialsValue = initials(name || state.session?.user?.email || 'U')
-  const content = state.view === 'finances' ? renderFinances() : state.view === 'temps' ? renderTemps() : state.view === 'today' ? renderToday() : state.view === 'settings' ? renderSettings() : state.view === 'pipeline' ? renderPipeline() : state.view === 'reminders' ? renderReminders() : state.view === 'calendar' ? renderAgenda() : renderDashboard()
+  const content = state.view === 'objectifs' ? renderObjectifs() : state.view === 'finances' ? renderFinances() : state.view === 'temps' ? renderTemps() : state.view === 'today' ? renderToday() : state.view === 'settings' ? renderSettings() : state.view === 'pipeline' ? renderPipeline() : state.view === 'reminders' ? renderReminders() : state.view === 'calendar' ? renderAgenda() : renderDashboard()
   return `<header class="app-topbar">
       <div class="top-brand">
         <img src="${DOVOZO_LOGO}" alt="Logo Dovozo" />
@@ -2655,6 +2960,7 @@ function renderAppShell() {
           <button type="button" class="nav-btn ${state.view === 'calendar' ? 'active' : ''}" data-action="nav" data-view="calendar" title="Agenda">${SVG.calendar}<span class="nav-label">Agenda</span></button>
           <button type="button" class="nav-btn ${state.view === 'temps' ? 'active' : ''}" data-action="nav" data-view="temps" title="Temps">${SVG.clock}<span class="nav-label">Temps</span></button>
           <button type="button" class="nav-btn ${state.view === 'finances' ? 'active' : ''}" data-action="nav" data-view="finances" title="Finances">${SVG.trophy}<span class="nav-label">Finances</span></button>
+          <button type="button" class="nav-btn ${state.view === 'objectifs' ? 'active' : ''}" data-action="nav" data-view="objectifs" title="Objectifs">${SVG.target}<span class="nav-label">Objectifs</span></button>
         </nav>
       </div>
 
