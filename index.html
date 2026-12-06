@@ -1004,6 +1004,52 @@ body.has-expanded::after { content:""; position:fixed; inset:0; background:rgba(
   .pcarte .pc-statut,.pcarte .pc-ech{grid-column:1}
   .pcarte .row-menu{grid-row:1;grid-column:2}
 }
+
+/* ------------------------------------------------------------------
+   Haut de l'accueil : un ruban a la place des neuf cartes de statut.
+   Chaque segment occupe la largeur que son statut pese. Les statuts a
+   zero passent en legende : lisibles, mais sans prendre une carte
+   chacun. Tout reste cliquable pour filtrer, comme les cartes avant.
+   ------------------------------------------------------------------ */
+.ruban-zone{margin:0 0 14px}
+.ruban{display:flex;gap:3px;padding:3px;margin:0 0 9px;
+  background:var(--kpi-bg);border:1px solid var(--pc-trait);border-radius:13px}
+.ruban-seg{display:grid;gap:1px;align-content:center;justify-items:start;
+  min-width:104px;padding:11px 12px;border:1px solid transparent;border-radius:9px;
+  font:inherit;text-align:left;cursor:pointer}
+.ruban-seg b{font-size:19px;font-weight:800;line-height:1.1}
+.ruban-seg span{font-size:11.5px;font-weight:700;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.ruban-seg:hover{filter:brightness(.97)}
+.ruban-seg.actif{border-color:currentColor;box-shadow:inset 0 0 0 1px currentColor}
+.ruban-vide{flex:1;cursor:default;background:var(--pc-fond);color:var(--pc-pale)}
+.ruban-legende{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;
+  padding:0 4px;font-size:12px;color:var(--muted)}
+.ruban-zero{border:0;background:transparent;font:inherit;font-size:12px;color:var(--muted);
+  padding:3px 6px;border-radius:7px;cursor:pointer;display:inline-flex;align-items:center}
+.ruban-zero:hover{background:var(--pc-fond);color:var(--text)}
+.ruban-zero.actif{background:var(--pc-choisi);color:var(--text);font-weight:700}
+.ruban-zero i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:7px}
+.ruban-total{margin-left:auto;border:0;background:transparent;font:inherit;font-size:12px;
+  color:var(--muted);padding:3px 8px;border-radius:7px;cursor:pointer}
+.ruban-total b{color:var(--text);font-weight:800}
+.ruban-total:hover{background:var(--pc-fond)}
+.ruban-total.actif{background:var(--pc-choisi);color:var(--text)}
+
+/* Trois chiffres au lieu de cinq, et chacun dit ce qu'il compte. */
+.useful-metrics.metrics-accueil{grid-template-columns:repeat(3,minmax(0,1fr))}
+.metrics-accueil .mini-card{cursor:pointer}
+.metrics-accueil .mini-card:hover{border-color:var(--pc-choisi-trait);background:var(--pc-carte)}
+.metrics-accueil strong.overdue{color:#b3362b}
+
+/* Sans fiche ouverte, la liste prend toute la largeur. */
+.workspace:not(:has(.detail-panel)){grid-template-columns:minmax(0,1fr)}
+
+@media(max-width:1100px){
+  .useful-metrics.metrics-accueil{grid-template-columns:1fr}
+  .ruban{flex-wrap:wrap}
+  .ruban-seg{flex:1 1 128px}
+}
 </style>
 </head>
 <body>
@@ -1828,33 +1874,31 @@ function renderAuth() {
     </main>`
 }
 
-function kpiCard(label, value, status = null, icon = '') {
-  const total = state.prospects.length || 1
-  const pct = status ? Math.round((value / total) * 100) : null
-  const style = status ? statusStyle(status) : ''
-  const hint = status ? `${pct} % du total` : 'prospects dans votre CRM'
-  const active = status ? state.statusFilter === status : state.statusFilter === 'Tous'
-  return `<button type="button" class="kpi-card${status ? '' : ' total'}${active ? ' active-filter' : ''}" style="${style}" data-action="kpi-filter" data-status="${attr(status || 'Tous')}" aria-pressed="${active}">
-    <div class="kpi-label">${esc(status ? statusLabel(status) : label)}</div>
-    <div class="kpi-icon">${icon}</div>
-    <div class="kpi-number">${value}</div>
-    <div class="kpi-hint">${hint}</div>
-  </button>`
-}
-
 function renderKpis() {
   const counts = countByStatus(state.prospects)
-  return `<div class="kpi-scroller"><section class="kpi-grid" aria-label="Indicateurs pipeline">
-    ${kpiCard('Total', state.prospects.length, null, SVG.users)}
-    ${kpiCard('Identifiés', counts['Identifié'], 'Identifié', SVG.user)}
-    ${kpiCard('Contactés', counts['Contacté'], 'Contacté', SVG.phone)}
-    ${kpiCard('Relancés', counts['Relancé'], 'Relancé', SVG.refresh)}
-    ${kpiCard('Calls prévus', counts['Call prévu'], 'Call prévu', SVG.calendar)}
-    ${kpiCard('Propositions', counts['Proposition'], 'Proposition', SVG.document)}
-    ${kpiCard('Gagnés', counts['Gagné'], 'Gagné', SVG.trophy)}
-    ${kpiCard('Perdus', counts['Perdu'], 'Perdu', SVG.x)}
-    ${kpiCard('À recontacter', counts['À recontacter'], 'À recontacter', SVG.clock)}
-  </section></div>`
+  const total = state.prospects.length
+  const presents = STATUSES.filter(status => counts[status] > 0)
+  const absents = STATUSES.filter(status => !counts[status])
+  const tousActif = state.statusFilter === 'Tous' || !state.statusFilter
+  const segment = status => {
+    const actif = state.statusFilter === status
+    const part = Math.round((counts[status] / (total || 1)) * 100)
+    return `<button type="button" class="ruban-seg${actif ? ' actif' : ''}" style="flex:${counts[status]};${statusStyle(status)}"
+      data-action="kpi-filter" data-status="${attr(status)}" aria-pressed="${actif}"
+      title="${attr(statusLabel(status))} : ${counts[status]} prospect${counts[status] > 1 ? 's' : ''}, ${part} % du total">
+      <b>${counts[status]}</b><span>${esc(statusLabel(status))}</span></button>`
+  }
+  const vide = `<div class="ruban-seg ruban-vide"><b>0</b><span>Aucun prospect</span></div>`
+  return `<section class="ruban-zone" aria-label="Indicateurs pipeline">
+    <div class="ruban">${presents.map(segment).join('') || vide}</div>
+    <div class="ruban-legende">
+      ${absents.map(status => `<button type="button" class="ruban-zero${state.statusFilter === status ? ' actif' : ''}"
+        data-action="kpi-filter" data-status="${attr(status)}" aria-pressed="${state.statusFilter === status}">
+        <i style="background:${attr((STATUS_META[status] || {}).bg || '#eee')}"></i>${esc(statusLabel(status))} 0</button>`).join('')}
+      <button type="button" class="ruban-total${tousActif ? ' actif' : ''}" data-action="kpi-filter" data-status="Tous" aria-pressed="${tousActif}">
+        <b>${total}</b> prospect${total > 1 ? 's' : ''} au total</button>
+    </div>
+  </section>`
 }
 
 function getVisibleProspects() {
@@ -1923,7 +1967,9 @@ function renderListPanel({ title = 'Liste des prospects', rows = getVisibleProsp
 }
 
 function renderDetailPanel(p=getSelected()) {
- if(!p)return `<aside class="panel detail-panel"><div class="detail-placeholder"><div><h3>Sélectionnez un prospect</h3><p>Cliquez sur une ligne pour consulter sa fiche.</p></div></div></aside>`;
+ // Tant qu'aucun prospect n'est ouvert, pas de panneau du tout : la liste
+ // prend toute la largeur. Le .workspace s'y adapte seul, par :has().
+ if(!p)return '';
  const email=(p.email||'').match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0];
  const phone=String(p.phone||'').replace(/[^+\d]/g,'');
  return `<aside class="panel detail-panel${state.detailOpen?' detail-open':''}"><div class="detail-head"><h2>Fiche client</h2><button class="close-detail" data-action="close-detail" aria-label="Fermer">×</button></div>
@@ -3155,7 +3201,7 @@ function renderColorSettings() {
     ['topbarText', 'Texte barre du haut'],
     ['button', 'Boutons principaux'],
     ['buttonText', 'Texte des boutons'],
-    ['kpiBg', 'Bloc Total'],
+    ['kpiBg', 'Ruban des statuts'],
   ]
   return `<div class="modal-layer" data-action="close-colors-backdrop">
     <section class="modal theme-modal" role="dialog" aria-modal="true" aria-label="Personnaliser l’apparence">
@@ -3819,9 +3865,18 @@ function renderToday() {
  return `<section class="panel today-panel${panelClass('today')}" data-panel="today"><div class="section-heading"><div><h2>Aujourd’hui</h2><p class="muted">Vos actions prévues et celles à rattraper.</p></div>${expandButton('today')}<button class="btn" data-action="toggle-filter">Filtres</button></div>${state.filterOpen?renderFilters():''}<div class="today-grid">${sections.map(([title,items])=>`<section><h3>${title} <span class="result-pill">${items.length}</span></h3>${items.map(p=>`<button class="today-card${overdueProspect(p)?' is-overdue':''}" data-action="calendar-open-prospect" data-id="${attr(p.id)}"><strong>${esc(p.company)}</strong><span>${esc(p.contact_name||'Contact à compléter')}</span><span>${priorityBadge(p)} · ${esc(statusLabel(p.status))}</span><small>Relance : ${formatDateFr(nextReminderDate(p))} · RDV : ${formatDateFr(p.next_meeting)}</small></button>`).join('')||'<p class="empty-table">Aucune action.</p>'}</section>`).join('')}</div></section>`;
 }
 function renderMetrics() {
- const active=state.prospects.filter(activeProspect), won=state.prospects.filter(p=>p.status==='Gagné').length,closed=state.prospects.filter(p=>['Gagné','Perdu'].includes(p.status)).length;
- const month=todayIso().slice(0,7), added=state.prospects.filter(p=>String(p.created_at||'').startsWith(month)).length;
- return `<section class="useful-metrics">${[[active.filter(overdueProspect).length,'Prospects en retard','overdue'],[active.filter(p=>p.next_meeting===todayIso()).length,'Appels / RDV aujourd’hui','today'],[active.filter(p=>!nextReminderDate(p)&&!p.next_meeting).length,'Sans prochaine action','none']].map(([n,l,f])=>`<button class="mini-card" data-action="metric-filter" data-date="${f}"><span>${l}</span><strong>${n}</strong></button>`).join('')}<div class="mini-card"><span>Gagnés / dossiers clôturés</span><strong>${closed?Math.round(100*won/closed)+' %':'—'}</strong><small>${won} gagnés sur ${closed} clôturés</small></div><div class="mini-card"><span>Créés ce mois</span><strong>${added}</strong><small>D’après les dates de création enregistrées</small></div></section>`;
+  const actifs = state.prospects.filter(activeProspect)
+  const aujourdhui = todayIso()
+  const duJour = p => [nextReminderDate(p), p.next_meeting].filter(Boolean).includes(aujourdhui)
+  const cartes = [
+    [actifs.filter(overdueProspect).length, 'En retard', 'overdue', 'relance, rappel ou rendez-vous dépassé', true],
+    [actifs.filter(duJour).length, 'À faire aujourd’hui', 'today', 'relances, rappels et rendez-vous du jour', false],
+    [actifs.filter(p => !nextReminderDate(p) && !p.next_meeting).length, 'Sans prochaine action', 'none', 'aucune date posée', false],
+  ]
+  return `<section class="useful-metrics metrics-accueil">${cartes.map(([n, label, filtre, aide, alerte]) =>
+    `<button class="mini-card" data-action="metric-filter" data-date="${filtre}">
+      <span>${label}</span><strong${alerte && n ? ' class="overdue"' : ''}>${n}</strong><small>${aide}</small>
+    </button>`).join('')}</section>`
 }
 function renderDigestCard() {
   if (state.backend !== 'supabase') return ''
