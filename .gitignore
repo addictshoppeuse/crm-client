@@ -8,3 +8,6 @@ docs/
 
 # Outillage local (serveur de previsualisation, reglages machine).
 .claude/
+
+# Maquettes de travail, jamais publiees : le depot est public.
+maquette-*.html

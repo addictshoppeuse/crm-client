@@ -907,6 +907,103 @@ body.has-expanded::after { content:""; position:fixed; inset:0; background:rgba(
   .top-nav .nav-btn{padding:0 8px !important;font-size:12.5px}
   .top-nav .nav-btn svg{width:16px;height:16px}
 }
+
+/* ------------------------------------------------------------------
+   Liste des prospects en cartes, sur fond violet clair chaud.
+   Une carte par prospect, plus de quadrillage. Quatre colonnes :
+   entreprise, contact, statut, prochaine echeance. Les intitules sont
+   ecrits une seule fois, au-dessus.
+   ------------------------------------------------------------------ */
+:root{
+  --pc-fond:#f3edf9;
+  --pc-carte:#fdfaff;
+  --pc-trait:#e7deef;
+  --pc-survol:#f9f4ff;
+  --pc-choisi:#f0e6fb;
+  --pc-choisi-trait:#d5c2ee;
+  --pc-pale:#8a82a0;
+}
+.panel.list-panel{background:var(--pc-fond) !important;border-color:var(--pc-trait)}
+.list-panel .list-toolbar{border-bottom-color:var(--pc-trait) !important}
+.list-panel .list-search{background:#fff;border-color:var(--pc-trait)}
+.list-panel .result-pill{background:#e9dff6;color:#5b4a76}
+.list-panel .list-toolbar .btn:not(.btn-ajouter){background:#fff;border-color:var(--pc-trait)}
+.list-panel .advanced-filters{border-color:var(--pc-trait)}
+.list-panel .pcartes-zone{
+  padding:4px 14px 14px;
+  overflow:auto;
+  max-height:min(72vh, 820px);
+}
+.pcartes-entete{
+  display:grid;
+  grid-template-columns:minmax(0,1.1fr) minmax(0,1.25fr) 150px 210px 34px;
+  gap:16px;
+  padding:3px 16px 9px;
+  /* Le meme bord que les cartes, mais invisible : sans lui les colonnes en fr
+     de l'entete sont deux pixels plus larges et ne tombent plus en face. */
+  border:1px solid transparent;
+  font-size:10.5px;font-weight:750;letter-spacing:.07em;text-transform:uppercase;
+  color:var(--pc-pale);
+}
+.pcartes-entete .sort-button{font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit}
+.pcartes-entete .sort-glyph{color:var(--pc-pale)}
+.pcartes{display:grid;gap:8px}
+.pcarte{
+  display:grid;
+  grid-template-columns:minmax(0,1.1fr) minmax(0,1.25fr) 150px 210px 34px;
+  gap:16px;align-items:center;
+  background:var(--pc-carte);
+  border:1px solid var(--pc-trait);
+  border-radius:14px;
+  padding:12px 16px;
+  position:relative;
+  cursor:pointer;
+}
+.pcarte:hover{background:var(--pc-survol);box-shadow:0 5px 16px rgba(60,40,100,.08)}
+.pcarte.selected{background:var(--pc-choisi);border-color:var(--pc-choisi-trait);
+  box-shadow:0 0 0 1px var(--pc-choisi-trait)}
+.pcarte.is-overdue{box-shadow:none}
+.pcarte.is-overdue::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:3px;
+  border-radius:0 3px 3px 0;background:#b3362b}
+.pcarte.is-overdue.selected{box-shadow:0 0 0 1px var(--pc-choisi-trait)}
+
+.pc-firme{display:flex;align-items:center;gap:11px;min-width:0}
+.pc-firme b{font-size:15px;font-weight:750;letter-spacing:-.015em;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pc-sigle{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;
+  font-size:11.5px;font-weight:800;flex:none}
+.pc-note{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--focus);flex:none}
+.pc-pers{display:flex;align-items:center;gap:10px;min-width:0}
+.pc-pers > div{min-width:0}
+.pc-pers b{display:block;font-weight:650;font-size:13.5px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pc-pers span{display:block;color:var(--muted);font-size:12px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pc-rond{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;flex:none;
+  font-size:11px;font-weight:800;background:#e9e1f4;color:#574a6d}
+.pc-ech{font-size:13px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pc-retard{color:#b3362b;font-weight:700}
+.pc-rien{color:var(--pc-pale)}
+.pcarte .row-menu{justify-self:end}
+.pcartes-zone .empty-table{background:var(--pc-carte);border:1px solid var(--pc-trait);border-radius:14px}
+.panel.is-expanded .pcartes-zone{max-height:none;overflow:visible}
+
+/* Le bouton d'ajout prend le violet du + de la barre du haut. */
+.btn.btn-ajouter{
+  background:var(--focus);
+  border-color:var(--focus);
+  color:#fff;
+  box-shadow:0 6px 16px color-mix(in srgb, var(--focus) 26%, transparent);
+}
+.btn.btn-ajouter:hover{background:color-mix(in srgb, var(--focus) 88%, #000 12%)}
+.btn.btn-ajouter .icon{color:#fff}
+
+@media(max-width:1180px){
+  .pcartes-entete{display:none}
+  .pcarte{grid-template-columns:minmax(0,1fr) 34px;gap:10px 14px}
+  .pcarte .pc-statut,.pcarte .pc-ech{grid-column:1}
+  .pcarte .row-menu{grid-row:1;grid-column:2}
+}
 </style>
 </head>
 <body>
@@ -1062,6 +1159,27 @@ function nextReminderDate(prospect) {
   return prospect.reminder_date || prospect.followup_date || null
 }
 
+// La plus proche des trois dates a venir, avec sa nature. Sert a la fois a
+// l'affichage de la liste et au tri de sa derniere colonne, pour que les deux
+// ne puissent pas diverger. next_meeting y figure parce que overdueProspect()
+// le compte deja comme un retard possible.
+function prochaineEcheance(prospect) {
+  const dates = [
+    ['Rappel', prospect.reminder_date],
+    ['Relance', prospect.followup_date],
+    ['Rendez-vous', prospect.next_meeting],
+  ].filter(([, date]) => !!date)
+  if (!dates.length) return null
+  dates.sort((a, b) => String(a[1]).localeCompare(String(b[1])))
+  const today = todayIso()
+  // La prochaine a venir. Si tout est deja passe, la plus recente des dates
+  // manquees : annoncer une relance de septembre alors qu'un rappel date
+  // d'hier ferait croire que rien n'a bouge depuis.
+  const avenir = dates.find(([, date]) => date >= today)
+  const [nature, date] = avenir || dates[dates.length - 1]
+  return { nature, date, enRetard: activeProspect(prospect) && date < today }
+}
+
 function getDueReminders(prospects, today) {
   return prospects
     .filter(prospect => !['Gagné', 'Perdu'].includes(prospect.status))
@@ -1090,8 +1208,8 @@ function sortProspects(prospects,key,direction='asc') {
  const sign=direction==='desc'?-1:1, rank={Faible:0,Normale:1,Haute:2};
  return prospects.slice().sort((a,b)=>{
   if(key==='priority')return (rank[priorityValue(a.priority)]-rank[priorityValue(b.priority)])*sign;
-  const av=key==='reminder_date'?nextReminderDate(a):key==='status'?statusLabel(a.status):a[key];
-  const bv=key==='reminder_date'?nextReminderDate(b):key==='status'?statusLabel(b.status):b[key];
+  const av=key==='reminder_date'?prochaineEcheance(a)?.date:key==='status'?statusLabel(a.status):a[key];
+  const bv=key==='reminder_date'?prochaineEcheance(b)?.date:key==='status'?statusLabel(b.status):b[key];
   if(!av&&bv)return 1;if(av&&!bv)return -1;
   return String(av??'').localeCompare(String(bv??''),'fr',{sensitivity:'base',numeric:true})*sign;
  });
@@ -1749,22 +1867,33 @@ function sortHeader(label, key) {
   return `<button class="sort-button" type="button" data-action="sort" data-key="${key}">${esc(label)} <span class="sort-glyph">${arrow}</span></button>`
 }
 
-function renderProspectRows(rows) {
-  if (!rows.length) return `<tr><td colspan="9"><div class="empty-table">Aucun prospect ne correspond à votre recherche.</div></td></tr>`
+function renderProspectCards(rows) {
+  if (!rows.length) return `<div class="empty-table">Aucun prospect ne correspond à votre recherche.</div>`
   return rows.map(prospect => {
-    const isSelected = prospect.id === state.selectedId
-    const email = prospect.email || 'Email à compléter'
-    return `<tr class="${isSelected ? 'selected' : ''} ${overdueProspect(prospect) ? 'is-overdue' : ''}" data-action="select-prospect" data-id="${attr(prospect.id)}">
-      <td class="checkbox-cell"><span class="fake-check" aria-hidden="true"></span></td>
-      <td class="company-cell"><div class="company-lockup"><span class="company-mark">${esc(initials(prospect.company))}</span><span>${esc(prospect.company)}</span></div>${priorityBadge(prospect)} ${overdueProspect(prospect) ? '<span class="late-badge">En retard</span>' : ''}</td>
-      <td><span class="contact-main">${esc(prospect.contact_name || 'Contact à compléter')}</span>${prospect.contact_role ? `<span class="contact-role">${esc(prospect.contact_role)}</span>` : ''}<span class="contact-sub">${esc(email)}</span></td>
-      <td><span class="status-chip" style="${statusStyle(prospect.status)}">${esc(statusLabel(prospect.status))}</span></td>
-      <td>${formatDateFr(prospect.contact_date)}</td>
-      <td>${formatDateFr(prospect.followup_date)}</td>
-      <td>${formatDateFr(prospect.reminder_date)}</td>
-      <td><span class="notes-preview" title="${attr(prospect.notes || '')}">${esc(prospect.notes || '—')}</span></td>
-      <td><button type="button" class="row-menu" data-action="edit-prospect" data-id="${attr(prospect.id)}" aria-label="Modifier ${attr(prospect.company)}">${SVG.dots}</button></td>
-    </tr>`
+    const retard = overdueProspect(prospect)
+    const echeance = prochaineEcheance(prospect)
+    const priorite = priorityValue(prospect.priority)
+    const email = prospect.email || ''
+    const note = (prospect.notes || '').trim()
+    const contact = prospect.contact_name || 'Contact à compléter'
+    const titreContact = [contact, prospect.contact_role, email].filter(Boolean).join(' · ')
+    return `<article class="pcarte${prospect.id === state.selectedId ? ' selected' : ''}${retard ? ' is-overdue' : ''}" data-action="select-prospect" data-id="${attr(prospect.id)}">
+      <div class="pc-firme">
+        <span class="pc-sigle" style="${statusStyle(prospect.status)}">${esc(initials(prospect.company))}</span>
+        <b>${esc(prospect.company)}</b>
+        ${priorite !== 'Normale' ? priorityBadge(prospect) : ''}
+        ${note ? `<span class="pc-note" title="${attr(note.slice(0, 160))}" aria-label="Cette fiche a une note"></span>` : ''}
+      </div>
+      <div class="pc-pers" title="${attr(titreContact)}">
+        <span class="pc-rond">${esc(initials(contact))}</span>
+        <div><b>${esc(contact)}</b>${prospect.contact_role ? `<span>${esc(prospect.contact_role)}</span>` : ''}</div>
+      </div>
+      <div class="pc-statut"><span class="status-chip" style="${statusStyle(prospect.status)}">${esc(statusLabel(prospect.status))}</span></div>
+      <div class="pc-ech">${echeance
+        ? `<span class="${echeance.enRetard ? 'pc-retard' : ''}">${esc(echeance.nature)} ${formatDateFr(echeance.date)}</span>${retard ? '<span class="late-badge">En retard</span>' : ''}`
+        : '<span class="pc-rien">Aucune action prévue</span>'}</div>
+      <button type="button" class="row-menu" data-action="edit-prospect" data-id="${attr(prospect.id)}" aria-label="Modifier ${attr(prospect.company)}">${SVG.dots}</button>
+    </article>`
   }).join('')
 }
 
@@ -1775,17 +1904,20 @@ function renderListPanel({ title = 'Liste des prospects', rows = getVisibleProsp
       <div class="list-search-wrap">${SVG.search}<input class="list-search" data-search="list" value="${attr(state.query)}" placeholder="Rechercher une entreprise…" aria-label="Rechercher" /></div>
       <div class="filter-wrap">
         <button class="btn" type="button" data-action="toggle-filter">${SVG.filter}<span class="desktop-label">Filtres</span></button>
-        
       </div>
-      <button class="btn btn-dark" type="button" data-action="add-prospect">${SVG.plus}<span class="desktop-label">Ajouter un prospect</span></button>
+      <button class="btn btn-ajouter" type="button" data-action="add-prospect">${SVG.plus}<span class="desktop-label">Ajouter un prospect</span></button>
       ${expandButton('list')}
     </div>
     ${state.filterOpen ? renderFilters() : ''}
-    <div class="table-scroll">
-      <table class="prospect-table">
-        <thead><tr><th class="checkbox-cell"><span class="fake-check" aria-hidden="true"></span></th><th>${sortHeader('Entreprise','company')} ${sortHeader('Priorité','priority')}</th><th>${sortHeader('Contact','contact_name')}</th><th>${sortHeader('Statut','status')}</th><th>${sortHeader('Date contact','contact_date')}</th><th>${sortHeader('Date relance','followup_date')}</th><th>${sortHeader('Date de rappel','reminder_date')}</th><th>Notes</th><th></th></tr></thead>
-        <tbody>${renderProspectRows(rows)}</tbody>
-      </table>
+    <div class="pcartes-zone">
+      <div class="pcartes-entete">
+        <span>${sortHeader('Entreprise', 'company')}</span>
+        <span>${sortHeader('Contact', 'contact_name')}</span>
+        <span>${sortHeader('Statut', 'status')}</span>
+        <span>${sortHeader('Prochaine échéance', 'reminder_date')}</span>
+        <span></span>
+      </div>
+      <div class="pcartes">${renderProspectCards(rows)}</div>
     </div>
   </section>`
 }
@@ -1814,7 +1946,7 @@ function renderDashboard() {
 function renderPipeline() {
  const filtered=sortProspects(advancedFilter(filterProspects(state.prospects,state.query,state.statusFilter)),PIPELINE_PREFS.sort,PIPELINE_PREFS.direction),counts=countByStatus(filtered);
  const columns=PIPELINE_PREFS.order.filter(s=>!PIPELINE_PREFS.hidden.includes(s));
- return `${renderKpis()}<section class="panel kanban-panel${panelClass('pipeline')}" data-panel="pipeline"><div class="kanban-toolbar"><div><h2>Pipeline commercial</h2><p class="muted">${filtered.length} prospects · ${columns.length} colonnes affichées</p></div>${expandButton('pipeline')}<div class="quick-actions"><select class="select-input pipeline-sort" data-pipeline-sort="sort" aria-label="Tri du pipeline">${[['company','Entreprise'],['priority','Priorité'],['reminder_date','Prochaine relance'],['next_meeting','Rendez-vous'],['updated_at','Dernière modification']].map(([v,l])=>`<option value="${v}"${selected(v,PIPELINE_PREFS.sort)}>${l}</option>`).join('')}</select><select class="select-input pipeline-sort" data-pipeline-sort="direction" aria-label="Sens du tri"><option value="asc"${selected('asc',PIPELINE_PREFS.direction)}>Croissant</option><option value="desc"${selected('desc',PIPELINE_PREFS.direction)}>Décroissant</option></select><button class="btn" data-action="toggle-filter">Filtres</button><button class="btn" data-action="nav" data-view="settings">Colonnes</button><button class="btn btn-dark" data-action="add-prospect">Ajouter un prospect</button></div></div>${state.filterOpen?renderFilters():''}<div class="kanban-scroll"><div class="kanban" style="grid-template-columns:repeat(${Math.max(1,columns.length)},minmax(235px,1fr))">${columns.map(s=>`<section class="kanban-column"><div class="kanban-column-head" style="${statusStyle(s)}"><span>${esc(statusLabel(s))}</span><span>${counts[s]}</span></div>${filtered.filter(p=>p.status===s).map(p=>`<button class="kanban-card${overdueProspect(p)?' is-overdue':''}" data-action="pipeline-select" data-id="${attr(p.id)}"><strong>${esc(p.company)}</strong><span>${esc(p.contact_name||'Contact à compléter')}${p.contact_role?' · '+esc(p.contact_role):''}</span>${priorityBadge(p)}<span>Relance : ${formatDateFr(nextReminderDate(p))}</span>${overdueProspect(p)?'<span class="late-badge">En retard</span>':''}</button>`).join('')||'<p class="empty-table">Aucun prospect</p>'}</section>`).join('')||'<p class="empty-table">Toutes les colonnes sont masquées. Retrouvez-les dans Paramètres.</p>'}</div></div></section>`;
+ return `${renderKpis()}<section class="panel kanban-panel${panelClass('pipeline')}" data-panel="pipeline"><div class="kanban-toolbar"><div><h2>Pipeline commercial</h2><p class="muted">${filtered.length} prospects · ${columns.length} colonnes affichées</p></div>${expandButton('pipeline')}<div class="quick-actions"><select class="select-input pipeline-sort" data-pipeline-sort="sort" aria-label="Tri du pipeline">${[['company','Entreprise'],['priority','Priorité'],['reminder_date','Prochaine relance'],['next_meeting','Rendez-vous'],['updated_at','Dernière modification']].map(([v,l])=>`<option value="${v}"${selected(v,PIPELINE_PREFS.sort)}>${l}</option>`).join('')}</select><select class="select-input pipeline-sort" data-pipeline-sort="direction" aria-label="Sens du tri"><option value="asc"${selected('asc',PIPELINE_PREFS.direction)}>Croissant</option><option value="desc"${selected('desc',PIPELINE_PREFS.direction)}>Décroissant</option></select><button class="btn" data-action="toggle-filter">Filtres</button><button class="btn" data-action="nav" data-view="settings">Colonnes</button><button class="btn btn-ajouter" data-action="add-prospect">Ajouter un prospect</button></div></div>${state.filterOpen?renderFilters():''}<div class="kanban-scroll"><div class="kanban" style="grid-template-columns:repeat(${Math.max(1,columns.length)},minmax(235px,1fr))">${columns.map(s=>`<section class="kanban-column"><div class="kanban-column-head" style="${statusStyle(s)}"><span>${esc(statusLabel(s))}</span><span>${counts[s]}</span></div>${filtered.filter(p=>p.status===s).map(p=>`<button class="kanban-card${overdueProspect(p)?' is-overdue':''}" data-action="pipeline-select" data-id="${attr(p.id)}"><strong>${esc(p.company)}</strong><span>${esc(p.contact_name||'Contact à compléter')}${p.contact_role?' · '+esc(p.contact_role):''}</span>${priorityBadge(p)}<span>Relance : ${formatDateFr(nextReminderDate(p))}</span>${overdueProspect(p)?'<span class="late-badge">En retard</span>':''}</button>`).join('')||'<p class="empty-table">Aucun prospect</p>'}</section>`).join('')||'<p class="empty-table">Toutes les colonnes sont masquées. Retrouvez-les dans Paramètres.</p>'}</div></div></section>`;
 }
 
 function addDaysIso(days, from = todayIso()) {
@@ -3120,7 +3252,7 @@ function render() {
   // Conserve le défilement de la page et des zones défilantes internes, car innerHTML remplace tout le DOM.
   const scrollY = window.scrollY
   const unsaved = dirtyFields() // texte saisi non enregistré : restauré après le rendu
-  const inner = [...app.querySelectorAll('.table-scroll, .kanban-scroll, .kpi-scroller, .panel.is-expanded, .detail-panel.detail-open')]
+  const inner = [...app.querySelectorAll('.pcartes-zone, .table-scroll, .kanban-scroll, .kpi-scroller, .panel.is-expanded, .detail-panel.detail-open')]
     .map(el => ({ key: el.className, left: el.scrollLeft, top: el.scrollTop }))
   if (state.backend === 'supabase' && !state.session) app.innerHTML = renderAuth()
   else if (state.backend === 'supabase' && state.authSetup) app.innerHTML = renderPasswordSetup()
@@ -3128,7 +3260,7 @@ function render() {
   else app.innerHTML = renderAppShell()
   document.body.classList.toggle('has-expanded', Boolean(state.expandedPanel))
   for (const saved of inner) {
-    const el = [...app.querySelectorAll('.table-scroll, .kanban-scroll, .kpi-scroller, .panel.is-expanded, .detail-panel.detail-open')].find(x => x.className === saved.key)
+    const el = [...app.querySelectorAll('.pcartes-zone, .table-scroll, .kanban-scroll, .kpi-scroller, .panel.is-expanded, .detail-panel.detail-open')].find(x => x.className === saved.key)
     if (el) { el.scrollLeft = saved.left; el.scrollTop = saved.top }
   }
   if (unsaved.length) restoreDirtyFields(unsaved)
