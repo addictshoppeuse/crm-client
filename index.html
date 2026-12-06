@@ -1056,23 +1056,18 @@ html{scrollbar-width:thin;scrollbar-color:var(--focus) transparent}
 /* Un statut qui compte garde de quoi afficher son nom en entier, meme
    quand il ne pese qu'un prospect face a vingt. */
 .ruban-seg:not(.ruban-zero){min-width:104px}
-.ruban-seg b{display:flex;align-items:center;font-size:18px;font-weight:800;line-height:1.15}
-.ruban-seg b i{display:none}
+.ruban-seg b{font-size:18px;font-weight:800;line-height:1.15}
 .ruban-seg span{font-size:11px;font-weight:700;white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .ruban-seg:hover{filter:brightness(.97)}
 .ruban-seg.actif{border-color:currentColor;box-shadow:inset 0 0 0 1px currentColor}
 .ruban-vide{flex:1;cursor:default;background:var(--pc-fond);color:var(--pc-pale)}
-/* Un statut a zero garde sa place dans la ligne, mais ne prend que le
-   strict minimum : une pastille de couleur, le zero, son nom. */
-.ruban-seg.ruban-zero{flex:0 1 auto;background:transparent;color:var(--pc-pale);
-  padding:10px 8px}
-.ruban-seg.ruban-zero b{font-size:14px;font-weight:700}
-.ruban-seg.ruban-zero b i{display:inline-block;width:8px;height:8px;border-radius:3px;
-  margin-right:5px;opacity:.5}
-.ruban-seg.ruban-zero span{font-weight:600}
-.ruban-seg.ruban-zero:hover{background:var(--pc-fond);color:var(--text);filter:none}
-.ruban-seg.ruban-zero.actif{background:var(--pc-choisi);color:var(--text)}
+/* Un statut a zero est une case comme les autres : meme fond, meme
+   typographie. Il porte seulement sa couleur en sourdine et prend la
+   largeur de son texte, puisqu'il ne pese rien. */
+.ruban-seg.ruban-zero{flex:0 1 auto;min-width:0;opacity:.62;filter:saturate(.45)}
+.ruban-seg.ruban-zero:hover{opacity:1;filter:saturate(.75)}
+.ruban-seg.ruban-zero.actif{opacity:1;filter:none}
 .ruban-total{flex:0 0 auto;display:grid;gap:1px;align-content:center;justify-items:start;
   margin-left:4px;padding:10px 12px;border:1px solid var(--pc-trait);border-radius:9px;
   background:var(--pc-fond);color:var(--muted);font:inherit;text-align:left;cursor:pointer}
@@ -1941,10 +1936,9 @@ function renderKpis() {
       ? `${statusLabel(status)} : ${n} prospect${n > 1 ? 's' : ''}, ${part} % du total`
       : `${statusLabel(status)} : aucun prospect`
     return `<button type="button" class="ruban-seg${actif ? ' actif' : ''}${n ? '' : ' ruban-zero'}"
-      style="${n ? `flex:${n};` : ''}${n ? statusStyle(status) : ''}"
+      style="${n ? `flex:${n};` : ''}${statusStyle(status)}"
       data-action="kpi-filter" data-status="${attr(status)}" aria-pressed="${actif}" title="${attr(titre)}">
-      <b>${n ? `<i style="background:${attr((STATUS_META[status] || {}).bg || '#eee')}"></i>` : ''}${n}</b>
-      <span>${esc(statusLabel(status))}</span></button>`
+      <b>${n}</b><span>${esc(statusLabel(status))}</span></button>`
   }
   const vide = `<div class="ruban-seg ruban-vide"><b>0</b><span>Aucun prospect</span></div>`
   return `<section class="ruban-zone" aria-label="Indicateurs pipeline">
