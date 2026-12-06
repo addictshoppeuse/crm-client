@@ -2299,8 +2299,8 @@ app.addEventListener('click', async event => {
 
 const FINANCE_DEFAULT_PLANS = [
   { label: 'Gratuit', price_monthly: 0, price_yearly: 0, commission_rate: 15, is_custom: false, position: 0 },
-  { label: 'Starter', price_monthly: 149, price_yearly: 1490, commission_rate: 10, is_custom: false, position: 1 },
-  { label: 'Pro', price_monthly: 249, price_yearly: 2490, commission_rate: 10, is_custom: false, position: 2 },
+  { label: 'Starter', price_monthly: 124, price_yearly: 1490, commission_rate: 10, is_custom: false, position: 1 },
+  { label: 'Pro', price_monthly: 208, price_yearly: 2490, commission_rate: 10, is_custom: false, position: 2 },
   { label: 'Agence', price_monthly: null, price_yearly: null, commission_rate: 0, is_custom: true, position: 3 },
 ]
 
@@ -2514,7 +2514,7 @@ function renderFinances() {
     return `<section class="panel today-panel time-panel"><div class="section-heading"><div><h2>Finances</h2></div></div>
       <div class="time-empty"><p>Aucune offre enregistrée.</p>
       <button class="btn btn-dark" data-finance="seed-plans" type="button">Créer mes offres de départ</button>
-      <p class="muted">Gratuit (0 €, commission 15 %), Starter (149 €/mois ou 1 490 €/an, 10 %), Pro (249 €/mois ou 2 490 €/an, 10 %), Agence (sur devis). Modifiables ensuite.</p></div></section>`
+      <p class="muted">Gratuit (0 €, commission 15 %), Starter (124 €/mois ou 1 490 €/an, 10 %), Pro (208 €/mois ou 2 490 €/an, 10 %), Agence (sur devis). Modifiables ensuite.</p></div></section>`
   }
   return `<section class="panel today-panel time-panel" data-panel="finances">
     <div class="section-heading">
