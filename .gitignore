@@ -1,3 +1,10 @@
 .DS_Store
 *.log
 supabase/.temp/
+
+# Documents de conception internes : tarifs, commissions, modele de revenus.
+# Le depot est public : ils restent sur le disque, hors de Git.
+docs/
+
+# Outillage local (serveur de previsualisation, reglages machine).
+.claude/
