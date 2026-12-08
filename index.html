@@ -4080,6 +4080,17 @@ function renderHistory(p) {
   const items=state.backend==='demo'?historyItems(p.id):(state.selectedId===p.id?state.timeline.map(x=>({at:x.at,title:'Activité',text:x.text})):[]);
   return `<section class="detail-section"><h3>Historique d’activité</h3><div class="activity-history">${items.length?items.map(x=>`<article><div class="history-heading"><strong>${esc(x.title)}</strong><time>${esc(new Date(x.at).toLocaleString('fr-FR'))}</time></div><p>${esc(x.text)}</p></article>`).join(''):'<p class="muted">Aucune activité enregistrée.</p>'}</div><button type="button" class="btn" data-action="edit-prospect" data-id="${attr(p.id)}">Ajouter une activité</button></section>`;
 }
+/* La portée de marché, à part des filtres : elle s'applique en amont, sur
+   la collection que toutes les vues lisent, et non comme une ligne de
+   advancedFilter(). Fonction pure, elle ne lit pas state, pour être
+   vérifiable avec des valeurs fabriquées.
+   '' ou absent = tous les marchés ; 'none' = les prospects sans marché. */
+function prospectsInScope(list, scope) {
+  if (!scope) return list;
+  if (scope === 'none') return list.filter(p => !p.market_id);
+  return list.filter(p => p.market_id === scope);
+}
+
 function advancedFilter(rows) {
   return rows.filter(p=>{
     if(state.priorityFilter && priorityValue(p.priority)!==state.priorityFilter) return false;
