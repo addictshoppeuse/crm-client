@@ -23,3 +23,23 @@ test('identity fields are derived server-side and immutable', async () => {
   assert.match(sql, /organization_id is immutable/i)
   assert.match(sql, /created_by is immutable/i)
 })
+
+const marketsMigration = new URL('../migrations/202612080015_markets.sql', import.meta.url)
+
+test('markets is a tenant table with RLS and a case-insensitive unique label', async () => {
+  const sql = await readFile(marketsMigration, 'utf8')
+  assert.match(sql, /create table public\.markets\b/i)
+  assert.match(sql, /alter table public\.markets enable row level security/i)
+  assert.match(sql, /unique index markets_org_label_idx[\s\S]*lower\(label\)/i)
+  assert.match(sql, /currency text not null default 'EUR'/i)
+  assert.match(sql, /archived boolean not null default false/i)
+  assert.match(sql, /create trigger markets_identity/i)
+  assert.match(sql, /create trigger markets_touch/i)
+  assert.match(sql, /create trigger markets_audit/i)
+})
+
+test('prospects and preferences carry the market', async () => {
+  const sql = await readFile(marketsMigration, 'utf8')
+  assert.match(sql, /add column if not exists market_id uuid references public\.markets\(id\) on delete set null/i)
+  assert.match(sql, /add column if not exists market_scope text/i)
+})
