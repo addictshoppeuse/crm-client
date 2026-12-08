@@ -43,3 +43,13 @@ test('prospects and preferences carry the market', async () => {
   assert.match(sql, /add column if not exists market_id uuid references public\.markets\(id\) on delete set null/i)
   assert.match(sql, /add column if not exists market_scope text/i)
 })
+
+test('the restore accepts both backup formats and carries the market', async () => {
+  const sql = await readFile(marketsMigration, 'utf8')
+  assert.match(sql, /create or replace function public\.restore_organization_backup\(payload jsonb\)/i)
+  assert.match(sql, /not in \(1, 2\)/i)
+  assert.match(sql, /insert into public\.markets/i)
+  assert.match(sql, /insert into public\.prospects\([\s\S]*market_id[\s\S]*\) values/i)
+  assert.match(sql, /saved_subscriptions/i)
+  assert.match(sql, /saved_commissions/i)
+})
