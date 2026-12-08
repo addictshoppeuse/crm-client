@@ -4145,13 +4145,14 @@ function snapshot() {
  return {format:'dovozo-clients',version:2,exportedAt:new Date().toISOString(),prospects:state.prospects,activities:state.demoActivities,statusHistory:state.demoHistory,preferences:{theme:APP_THEME,statusColors:Object.fromEntries(STATUSES.map(s=>[s,STATUS_META[s].bg])),statusLabels:STATUS_LABELS,pipeline:PIPELINE_PREFS}};
 }
 async function snapshotRemote() {
- const [prospects,activities,history]=await Promise.all([
+ const [prospects,activities,history,markets]=await Promise.all([
   state.supabase.from('prospects').select('*').eq('organization_id',state.membership.organization_id).order('source_order'),
   state.supabase.from('activities').select('*').eq('organization_id',state.membership.organization_id),
   state.supabase.from('status_history').select('*').eq('organization_id',state.membership.organization_id),
+  state.supabase.from('markets').select('*').eq('organization_id',state.membership.organization_id).order('position'),
  ]);
- if(prospects.error||activities.error||history.error)throw new Error('Export des données partagées impossible.');
- return {...snapshot(),prospects:prospects.data||[],activities:activities.data||[],statusHistory:history.data||[],markets:state.markets};
+ if(prospects.error||activities.error||history.error||markets.error)throw new Error('Export des données partagées impossible.');
+ return {...snapshot(),prospects:prospects.data||[],activities:activities.data||[],statusHistory:history.data||[],markets:markets.data||[]};
 }
 function validateBackup(input) {
  // Les deux formats se lisent : une sauvegarde faite avant les marches
@@ -4333,9 +4334,14 @@ function sanitizeMarketScope(scope, markets) {
 
 function marketScopePickerMarkup(markets, scope) {
   const actifs = markets.filter(m => !m.archived)
-  if (!actifs.length) return ''
+  /* Sans marche actif ET sans portee, il n'y a rien a choisir. Mais une
+     portee en place sans marche a montrer — marches illisibles, ou tous
+     archives — garde son selecteur : sinon l'ecran filtre sans issue. */
+  if (!actifs.length && !scope) return ''
+  const inconnu = scope && scope !== 'none' && !actifs.some(m => m.id === scope)
   const options = [`<option value=""${scope ? '' : ' selected'}>Tous les marchés</option>`]
     .concat(actifs.map(m => `<option value="${attr(m.id)}"${scope === m.id ? ' selected' : ''}>${esc(m.label)}</option>`))
+    .concat(inconnu ? [`<option value="${attr(scope)}" selected>Marché non chargé</option>`] : [])
     .concat([`<option value="none"${scope === 'none' ? ' selected' : ''}>Sans marché</option>`])
     .join('')
   return `<select class="select-input market-scope" data-market-scope aria-label="Portée de marché" title="Portée de marché">${options}</select>`
@@ -4484,7 +4490,11 @@ app.addEventListener('change',async event=>{
  try {
   if(input.dataset.change==='status-filter') {state.statusFilter=input.value;render();}
   // La portee n'est pas un filtre : elle est enregistree et elle reste.
-  else if(input.hasAttribute('data-market-scope')) {await saveMarketScope(input.value);render();}
+  else if(input.hasAttribute('data-market-scope')) {
+   try { await saveMarketScope(input.value) }
+   catch(error) { console.error(error);render();return toast('La portée n’a pas pu être enregistrée.',true); }
+   render();
+  }
   else if(input.dataset.change==='quick-status') {await updateProspect(input.dataset.id,{status:input.value});await loadTimeline(input.dataset.id);render();}
   else if(input.dataset.advanced) {state[input.dataset.advanced]=input.value;render();}
   else if(input.dataset.digest) {await saveDailyDigest(input.checked);toast(input.checked?'Rappel quotidien activé.':'Rappel quotidien désactivé.');}
@@ -4522,10 +4532,10 @@ app.addEventListener('click',async event=>{
  try {
   const a=node.dataset.action;
   if(a==='clear-filters'){clearFilters();render();}
-  else if(a==='seed-markets'){await seedMarkets();render();toast('Marches crees.');}
+  else if(a==='seed-markets'){await seedMarkets();render();toast('Marchés créés.');}
   else if(a==='market-move'){await moveMarket(node.dataset.id,Number(node.dataset.delta));render();}
-  else if(a==='market-archive'){await archiveMarket(node.dataset.id,node.dataset.archived==='1');render();toast(node.dataset.archived==='1'?'Marche archive.':'Marche reactive.');}
-  else if(a==='market-delete'){if(confirm('Supprimer ce marche ?')){await deleteMarket(node.dataset.id);render();toast('Marche supprime.');}}
+  else if(a==='market-archive'){await archiveMarket(node.dataset.id,node.dataset.archived==='1');render();toast(node.dataset.archived==='1'?'Marché archivé.':'Marché réactivé.');}
+  else if(a==='market-delete'){if(confirm('Supprimer ce marché ?')){await deleteMarket(node.dataset.id);render();toast('Marché supprimé.');}}
   else if(a==='metric-filter'){clearFilters();state.dateFilter=node.dataset.date;state.view='dashboard';state.filterOpen=true;render();}
   else if(a==='export-json') {
     requirePermission('export')

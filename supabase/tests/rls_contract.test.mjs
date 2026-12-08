@@ -25,9 +25,9 @@ test('audit records and restore RPC are server-controlled', async () => {
 
 test('markets is readable by members and writable by admins only', async () => {
   const sql = await readFile(new URL('../migrations/202612080015_markets.sql', import.meta.url), 'utf8')
-  assert.match(sql, /create policy markets_select_active_member[\s\S]*using \(public\.is_active_member\(organization_id\)\)/i)
-  assert.match(sql, /create policy markets_insert_admin[\s\S]*current_app_role\(\) = 'admin'/i)
-  assert.match(sql, /create policy markets_update_admin[\s\S]*current_app_role\(\) = 'admin'/i)
-  assert.match(sql, /create policy markets_delete_admin[\s\S]*current_app_role\(\) = 'admin'/i)
+  assert.match(sql, /create policy markets_select_active_member[^;]*using \(public\.is_active_member\(organization_id\)\)/i)
+  assert.match(sql, /create policy markets_insert_admin[^;]*current_app_role\(\) = 'admin'/i)
+  assert.match(sql, /create policy markets_update_admin[^;]*current_app_role\(\) = 'admin'/i)
+  assert.match(sql, /create policy markets_delete_admin[^;]*current_app_role\(\) = 'admin'/i)
   assert.match(sql, /grant select, insert, update, delete on public\.markets to authenticated/i)
 })
