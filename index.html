@@ -721,6 +721,8 @@ body.has-expanded::after { content:""; position:fixed; inset:0; background:rgba(
 .top-brand { padding-right: 4px; }
 .top-nav-wrap { min-width: 0; }
 .top-tools { gap: 10px !important; position: relative; }
+.market-scope{max-width:160px;min-width:120px}
+@media(max-width:600px){.market-scope{max-width:104px;min-width:0}}
 
 .top-icon-btn {
   width: 42px;
@@ -1348,6 +1350,7 @@ const state = {
   prospects: [],
   profiles: [],
   markets: [], marketsError: '', marketsLoaded: false,
+  marketScope: '',
   membership: null,
   members: [],
   accessReason: '',
@@ -1542,8 +1545,9 @@ async function loadMembership() {
   if (members.error) throw members.error
   state.members = members.data || []
   if (state.digestLoadedFor !== state.session.user.id) {
-    const prefs = await state.supabase.from('user_preferences').select('daily_digest,calendar_token').eq('user_id', state.session.user.id).eq('organization_id', data.organization_id).maybeSingle()
+    const prefs = await state.supabase.from('user_preferences').select('daily_digest,calendar_token,market_scope').eq('user_id', state.session.user.id).eq('organization_id', data.organization_id).maybeSingle()
     state.calendarToken = prefs.data?.calendar_token || null
+    state.marketScope = prefs.data?.market_scope || ''
     state.dailyDigest = prefs.error || !prefs.data ? true : prefs.data.daily_digest !== false
     state.digestLoadedFor = state.session.user.id
   }
@@ -3491,6 +3495,7 @@ function renderAppShell() {
             ${state.query ? '<button type="button" class="search-clear-btn" data-action="clear-search" aria-label="Effacer la recherche">×</button>' : ''}
           </div>` : ''}
         </div>
+        ${renderMarketScopePicker()}
         <button type="button" class="top-icon-btn settings-icon-btn ${state.view === 'settings' ? 'active' : ''}" data-action="nav" data-view="settings" title="Paramètres" aria-label="Paramètres"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9.5 3-.6 2.4-2 .9-2.2-.7-2.5 4.3 1.7 1.7v2.3l-1.7 1.7 2.5 4.3 2.2-.7 2 .9.6 2.4h5l.6-2.4 2-.9 2.2.7 2.5-4.3-1.7-1.7v-2.3l1.7-1.7-2.5-4.3-2.2.7-2-.9L14.5 3z"/><circle cx="12" cy="12" r="3"/></svg></button>
         <button type="button" class="quick-add-btn" data-action="add-prospect" title="Ajouter un prospect" aria-label="Ajouter un prospect">+</button>
         <div class="user-menu">
@@ -4279,6 +4284,7 @@ async function loadMarkets() {
   if (error) { state.marketsError = marketErrorMessage(error); state.marketsLoaded = true; return }
   state.marketsError = ''
   state.markets = data || []
+  state.marketScope = sanitizeMarketScope(state.marketScope, state.markets)
   state.marketsLoaded = true
 }
 
@@ -4297,6 +4303,37 @@ function marketsCardMarkup(markets, isAdmin, errorMessage) {
     : '<p class="muted">Les marchés sont gérés par un administrateur.</p>'
   const alerte = errorMessage ? `<p class="muted">${esc(errorMessage)}</p>` : ''
   return `<section class="panel settings-card" data-markets-card><h2>Marchés</h2><p class="muted">Un marché par zone de prospection. La portée en haut de l’écran s’y réfère, et chaque fiche en porte un.</p>${alerte}${lignes}${outils}</section>`
+}
+
+/* La portée retenue par l’utilisatrice : '' = tous les marchés, 'none' = les
+   fiches sans marché, sinon l’identifiant d’un marché actif. Une portée qui
+   désigne un marché archivé ou disparu retombe sur « tous », sans bruit :
+   mieux vaut trop voir que croire sa liste vide. */
+function sanitizeMarketScope(scope, markets) {
+  if (!scope || scope === 'none') return scope || ''
+  return markets.some(m => m.id === scope && !m.archived) ? scope : ''
+}
+
+function marketScopePickerMarkup(markets, scope) {
+  const actifs = markets.filter(m => !m.archived)
+  if (!actifs.length) return ''
+  const options = [`<option value=""${scope ? '' : ' selected'}>Tous les marchés</option>`]
+    .concat(actifs.map(m => `<option value="${attr(m.id)}"${scope === m.id ? ' selected' : ''}>${esc(m.label)}</option>`))
+    .concat([`<option value="none"${scope === 'none' ? ' selected' : ''}>Sans marché</option>`])
+    .join('')
+  return `<select class="select-input market-scope" data-market-scope aria-label="Portée de marché" title="Portée de marché">${options}</select>`
+}
+
+function renderMarketScopePicker() {
+  if (state.backend !== 'supabase') return ''
+  return marketScopePickerMarkup(state.markets, state.marketScope)
+}
+
+async function saveMarketScope(scope) {
+  const { error } = await state.supabase.from('user_preferences')
+    .upsert({ organization_id: state.membership.organization_id, user_id: state.session.user.id, market_scope: scope || null }, { onConflict: 'organization_id,user_id' })
+  if (error) throw error
+  state.marketScope = scope
 }
 
 function renderMarketsCard() {
@@ -4404,6 +4441,8 @@ app.addEventListener('change',async event=>{
  const input=event.target;
  try {
   if(input.dataset.change==='status-filter') {state.statusFilter=input.value;render();}
+  // La portee n'est pas un filtre : elle est enregistree et elle reste.
+  else if(input.hasAttribute('data-market-scope')) {await saveMarketScope(input.value);render();}
   else if(input.dataset.change==='quick-status') {await updateProspect(input.dataset.id,{status:input.value});await loadTimeline(input.dataset.id);render();}
   else if(input.dataset.advanced) {state[input.dataset.advanced]=input.value;render();}
   else if(input.dataset.digest) {await saveDailyDigest(input.checked);toast(input.checked?'Rappel quotidien activé.':'Rappel quotidien désactivé.');}
