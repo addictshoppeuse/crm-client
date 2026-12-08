@@ -4142,7 +4142,7 @@ function validDate(value) {
   const date=parseDateOnly(value); return date && isoLocal(date)===value;
 }
 function snapshot() {
- return {format:'dovozo-clients',version:1,exportedAt:new Date().toISOString(),prospects:state.prospects,activities:state.demoActivities,statusHistory:state.demoHistory,preferences:{theme:APP_THEME,statusColors:Object.fromEntries(STATUSES.map(s=>[s,STATUS_META[s].bg])),statusLabels:STATUS_LABELS,pipeline:PIPELINE_PREFS}};
+ return {format:'dovozo-clients',version:2,exportedAt:new Date().toISOString(),prospects:state.prospects,activities:state.demoActivities,statusHistory:state.demoHistory,preferences:{theme:APP_THEME,statusColors:Object.fromEntries(STATUSES.map(s=>[s,STATUS_META[s].bg])),statusLabels:STATUS_LABELS,pipeline:PIPELINE_PREFS}};
 }
 async function snapshotRemote() {
  const [prospects,activities,history]=await Promise.all([
@@ -4151,10 +4151,12 @@ async function snapshotRemote() {
   state.supabase.from('status_history').select('*').eq('organization_id',state.membership.organization_id),
  ]);
  if(prospects.error||activities.error||history.error)throw new Error('Export des données partagées impossible.');
- return {...snapshot(),prospects:prospects.data||[],activities:activities.data||[],statusHistory:history.data||[]};
+ return {...snapshot(),prospects:prospects.data||[],activities:activities.data||[],statusHistory:history.data||[],markets:state.markets};
 }
 function validateBackup(input) {
- if(!input || typeof input!=='object' || Array.isArray(input) || input.format!=='dovozo-clients' || input.version!==1 || !Array.isArray(input.prospects)) throw new Error('Sauvegarde Dovozo clients version 1 attendue.');
+ // Les deux formats se lisent : une sauvegarde faite avant les marches
+ // doit rester restaurable, c'est tout l'interet d'une sauvegarde.
+ if(!input || typeof input!=='object' || Array.isArray(input) || input.format!=='dovozo-clients' || (input.version!==1 && input.version!==2) || !Array.isArray(input.prospects)) throw new Error('Sauvegarde Dovozo clients version 1 ou 2 attendue.');
  if(input.prospects.length>100000) throw new Error('La sauvegarde dépasse 100 000 prospects.');
  const ids=new Set();
  const prospects=input.prospects.map((p,i)=>{
@@ -4165,7 +4167,10 @@ function validateBackup(input) {
    if(p.priority!=null && ![...PRIORITIES,'Basse','Urgente'].includes(p.priority)) throw new Error(`Prospect ${i+1} : priorité invalide.`);
    if(p.source_order!=null && (typeof p.source_order!=='number'||!Number.isFinite(p.source_order))) throw new Error('Ordre de prospect invalide.');
    for(const field of ['created_at','updated_at']) if(p[field]!=null && (typeof p[field]!=='string'||!Number.isFinite(Date.parse(p[field])))) throw new Error('Horodatage de prospect invalide.');
-   return {...p,priority:priorityValue(p.priority)};
+   // Ce validateur sert le chemin local, et le mode local est sans marche :
+   // market_id n'y entre pas, meme venu d'une sauvegarde au format 2.
+   const {market_id:marcheIgnore,...sansMarche}=p;
+   return {...sansMarche,priority:priorityValue(p.priority)};
  });
  function validateEntries(entries,history=false) {
    if(entries===undefined) return [];
