@@ -2035,6 +2035,7 @@ function renderDetailPanel(p=getSelected()) {
  <section class="detail-section no-border"><h3>Coordonnées</h3><p>${email?`<a href="mailto:${attr(email)}">${esc(p.email)}</a>`:esc(p.email||'Email à compléter')}</p><p>${phone?`<a href="tel:${attr(phone)}">${esc(p.phone)}</a>`:'Téléphone à compléter'}</p><div class="quick-actions">${email?`<a class="btn" href="mailto:${attr(email)}">Email</a><button class="btn" data-action="copy-email">Copier email</button>`:''}${phone?`<a class="btn" href="tel:${attr(phone)}">Appeler</a>`:''}<button class="btn" data-action="mark-contacted">Marquer contacté</button><button class="btn" data-action="create-reminder">Créer une relance</button></div></section>
  <form class="detail-form detail-section" data-form="quick-save" data-id="${attr(p.id)}"><h3>Prochaines actions</h3>
  <label class="field"><span>Statut</span><select class="select-input" name="status" data-change="quick-status" data-id="${attr(p.id)}" style="${statusStyle(p.status)}">${statusOptions(p.status)}</select></label>
+ ${marketField(p.market_id || '')}
  <div class="two-col"><label class="field"><span>Priorité</span><select class="select-input" name="priority">${PRIORITIES.map(x=>`<option${selected(x,priorityValue(p.priority))}>${x}</option>`).join('')}</select></label><label class="field"><span>Téléphone</span><input class="text-input" name="phone" value="${attr(p.phone||'')}"/></label></div>
  <div class="two-col"><label class="field"><span>Relance</span><input class="text-input" type="date" name="reminder_date" id="quick-reminder-date" value="${attr(nextReminderDate(p)||'')}"/></label><label class="field"><span>Appel / rendez-vous</span><input class="text-input" type="date" name="next_meeting" value="${attr(p.next_meeting||'')}"/></label></div>
  <div class="quick-actions"><button class="btn" type="button" data-action="plan-reminder">Relance dans Google Agenda</button><button class="btn" type="button" data-action="meeting-calendar">RDV dans Google Agenda</button></div>
@@ -3578,6 +3579,9 @@ function renderEditor() {
   const values = p || {
     company: '', contact_name: '', contact_role: '', email: '', status: 'Identifié', owner_id: '',
     contact_date: '', followup_date: '', next_meeting: '', competitor: '', contract_end: '', reminder_date: '', priority: 'Normale', notes: '',
+    // On prospecte le marche qu'on regarde : la portee preremplit le champ.
+    // '' et 'none' ne designent aucun marche, elles ne preremplissent rien.
+    market_id: state.marketScope && state.marketScope !== 'none' ? state.marketScope : '',
   }
   return `<div class="modal-layer" data-action="modal-backdrop">
     <section class="modal" role="dialog" aria-modal="true" aria-label="${creating ? 'Ajouter un prospect' : 'Modifier le prospect'}">
@@ -3598,6 +3602,7 @@ function renderEditor() {
             <label class="field"><span>Concurrent</span><input class="text-input" name="competitor" value="${attr(values.competitor || '')}" /></label>
             <label class="field"><span>Fin de contrat concurrent</span><input class="text-input" type="date" name="contract_end" value="${attr(values.contract_end || '')}" /></label>
             <label class="field"><span>Priorité</span><select class="select-input" name="priority">${['Faible','Normale','Haute'].map(x => `<option${selected(x, priorityValue(values.priority))}>${x}</option>`).join('')}</select></label>
+            ${marketField(values.market_id || '')}
             <label class="field span-2"><span>Notes</span><textarea class="textarea-input" name="notes">${esc(values.notes || '')}</textarea></label>
           </div>
           <div class="modal-footer">${creating || !can('delete') ? '' : `<button class="btn btn-danger" type="button" data-action="delete-prospect" data-id="${attr(p.id)}">Supprimer</button>`}<div class="spacer"></div><button class="btn" type="button" data-action="close-editor">Annuler</button><button class="btn btn-dark" type="submit">${creating ? 'Ajouter le prospect' : 'Enregistrer'}</button></div>
@@ -3672,6 +3677,7 @@ function prospectPayload(formData) {
     reminder_date: nullable(formData.get('reminder_date')),
     priority: nullable(formData.get('priority')) || 'Normale',
     notes: nullable(formData.get('notes')),
+    ...(formData.has('market_id') ? { market_id: nullable(formData.get('market_id')) } : {}),
   }
 }
 
@@ -4022,6 +4028,7 @@ app.addEventListener('submit', async event => {
         contract_end: nullable(data.get('contract_end')),
         reminder_date: nullable(data.get('reminder_date')),
         notes: nullable(data.get('notes')),
+        ...(data.has('market_id') ? { market_id: nullable(data.get('market_id')) } : {}),
         ...(data.get('reminder_date') ? {} : { followup_date: null }),
       })
       render()
@@ -4339,6 +4346,31 @@ async function saveMarketScope(scope) {
     .upsert({ organization_id: state.membership.organization_id, user_id: state.session.user.id, market_scope: scope || null }, { onConflict: 'organization_id,user_id' })
   if (error) throw error
   state.marketScope = scope
+}
+
+/* Les options du champ Marché d’une fiche. Le champ reste facultatif : une
+   fiche sans marché est normale. Un marché archivé disparaît des choix, mais
+   reste proposé si la fiche le porte déjà — sinon un enregistrement anodin
+   effacerait en silence un marché qu’on n’a pas touché. */
+function marketOptionsMarkup(markets, selectedId) {
+  const actifs = markets.filter(m => !m.archived)
+  const porte = selectedId && !actifs.some(m => m.id === selectedId)
+    ? markets.find(m => m.id === selectedId)
+    : null
+  const choix = porte ? actifs.concat([porte]) : actifs
+  return `<option value=""${selectedId ? '' : ' selected'}>—</option>`
+    + choix.map(m => `<option value="${attr(m.id)}"${m.id === selectedId ? ' selected' : ''}>${esc(m.label)}${m.archived ? ' (archivé)' : ''}</option>`).join('')
+}
+
+function marketOptions(selectedId) {
+  return marketOptionsMarkup(state.markets, selectedId || '')
+}
+
+/* Le champ lui-même, absent tant qu'aucun marché n'existe : un menu vide
+   n'aide personne, et son absence laisse market_id intact a l'enregistrement. */
+function marketField(selectedId) {
+  if (!state.markets.length) return ''
+  return `<label class="field"><span>Marché</span><select class="select-input" name="market_id">${marketOptions(selectedId)}</select></label>`
 }
 
 function renderMarketsCard() {
