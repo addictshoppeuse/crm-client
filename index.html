@@ -1930,8 +1930,9 @@ function renderAuth() {
 }
 
 function renderKpis() {
-  const counts = countByStatus(state.prospects)
-  const total = state.prospects.length
+  const dansLaPortee = scopedProspects()
+  const counts = countByStatus(dansLaPortee)
+  const total = dansLaPortee.length
   const tousActif = state.statusFilter === 'Tous' || !state.statusFilter
   // Tous les statuts sur la meme ligne, meme ceux a zero : on cherche un
   // statut la ou on l'a toujours vu, pas dans une legende a part. Ceux qui
@@ -1958,7 +1959,7 @@ function renderKpis() {
 }
 
 function getVisibleProspects() {
- return sortProspects(advancedFilter(filterProspects(state.prospects,state.query,state.statusFilter)),state.sortKey,state.sortDirection);
+ return sortProspects(advancedFilter(filterProspects(scopedProspects(),state.query,state.statusFilter)),state.sortKey,state.sortDirection);
 }
 
 function sortHeader(label, key) {
@@ -2046,7 +2047,7 @@ function renderDashboard() {
 }
 
 function renderPipeline() {
- const filtered=sortProspects(advancedFilter(filterProspects(state.prospects,state.query,state.statusFilter)),PIPELINE_PREFS.sort,PIPELINE_PREFS.direction),counts=countByStatus(filtered);
+ const filtered=sortProspects(advancedFilter(filterProspects(scopedProspects(),state.query,state.statusFilter)),PIPELINE_PREFS.sort,PIPELINE_PREFS.direction),counts=countByStatus(filtered);
  const columns=PIPELINE_PREFS.order.filter(s=>!PIPELINE_PREFS.hidden.includes(s));
  return `${renderKpis()}<section class="panel kanban-panel${panelClass('pipeline')}" data-panel="pipeline"><div class="kanban-toolbar"><div><h2>Pipeline commercial</h2><p class="muted">${filtered.length} prospects · ${columns.length} colonnes affichées</p></div>${expandButton('pipeline')}<div class="quick-actions"><select class="select-input pipeline-sort" data-pipeline-sort="sort" aria-label="Tri du pipeline">${[['company','Entreprise'],['priority','Priorité'],['reminder_date','Prochaine relance'],['next_meeting','Rendez-vous'],['updated_at','Dernière modification']].map(([v,l])=>`<option value="${v}"${selected(v,PIPELINE_PREFS.sort)}>${l}</option>`).join('')}</select><select class="select-input pipeline-sort" data-pipeline-sort="direction" aria-label="Sens du tri"><option value="asc"${selected('asc',PIPELINE_PREFS.direction)}>Croissant</option><option value="desc"${selected('desc',PIPELINE_PREFS.direction)}>Décroissant</option></select><button class="btn" data-action="toggle-filter">Filtres</button><button class="btn" data-action="nav" data-view="settings">Colonnes</button><button class="btn btn-ajouter" data-action="add-prospect">Ajouter un prospect</button></div></div>${state.filterOpen?renderFilters():''}<div class="kanban-scroll"><div class="kanban" style="--colonnes:${Math.max(1,columns.length)}">${columns.map(s=>`<section class="kanban-column"><div class="kanban-column-head" style="${statusStyle(s)}"><span>${esc(statusLabel(s))}</span><span>${counts[s]}</span></div>${filtered.filter(p=>p.status===s).map(p=>`<button class="kanban-card${overdueProspect(p)?' is-overdue':''}" data-action="pipeline-select" data-id="${attr(p.id)}"><strong>${esc(p.company)}</strong><span>${esc(p.contact_name||'Contact à compléter')}${p.contact_role?' · '+esc(p.contact_role):''}</span>${priorityBadge(p)}<span>Relance : ${formatDateFr(nextReminderDate(p))}</span>${overdueProspect(p)?'<span class="late-badge">En retard</span>':''}</button>`).join('')||'<p class="empty-table">Aucun prospect</p>'}</section>`).join('')||'<p class="empty-table">Toutes les colonnes sont masquées. Retrouvez-les dans Paramètres.</p>'}</div></div></section>`;
 }
@@ -2114,7 +2115,7 @@ function isoLocal(date) {
 
 function calendarEvents() {
   const events = []
-  for (const p of state.prospects) {
+  for (const p of scopedProspects()) {
     const reminder = p.reminder_date || p.followup_date
     if (reminder && activeProspect(p)) events.push({ date: String(reminder).slice(0,10), type:'relance', label:'Relance', prospect:p })
     if (p.next_meeting && activeProspect(p)) events.push({ date: String(p.next_meeting).slice(0,10), type:'meeting', label:'Rendez-vous', prospect:p })
@@ -3459,7 +3460,7 @@ app.addEventListener('click', async event => {
 })
 
 function renderAppShell() {
-  const dueCount = getDueReminders(state.prospects, todayIso()).length
+  const dueCount = getDueReminders(scopedProspects(), todayIso()).length
   const name = userDisplayName()
   const initialsValue = initials(name || state.session?.user?.email || 'U')
   const content = state.view === 'bilan' ? renderBilan() : state.view === 'objectifs' ? renderObjectifs() : state.view === 'finances' ? renderFinances() : state.view === 'temps' ? renderTemps() : state.view === 'today' ? renderToday() : state.view === 'settings' ? renderSettings() : state.view === 'pipeline' ? renderPipeline() : state.view === 'reminders' ? renderReminders() : state.view === 'calendar' ? renderAgenda() : renderDashboard()
@@ -4099,6 +4100,10 @@ function prospectsInScope(list, scope) {
   if (scope === 'none') return list.filter(p => !p.market_id);
   return list.filter(p => p.market_id === scope);
 }
+/* Ce que l'ecran doit montrer. state.prospects reste, lui, le reflet fidele
+   de la base : amputer la collection chargee perdrait les lignes hors
+   portee et risquerait de les ecraser a l'enregistrement. */
+function scopedProspects() { return prospectsInScope(state.prospects, state.marketScope) }
 
 function advancedFilter(rows) {
   return rows.filter(p=>{
@@ -4202,7 +4207,7 @@ function renderToday() {
  return `<section class="panel today-panel${panelClass('today')}" data-panel="today"><div class="section-heading"><div><h2>Aujourd’hui</h2><p class="muted">Vos actions prévues et celles à rattraper.</p></div>${expandButton('today')}<button class="btn" data-action="toggle-filter">Filtres</button></div>${state.filterOpen?renderFilters():''}<div class="today-grid">${sections.map(([title,items])=>`<section><h3>${title} <span class="result-pill">${items.length}</span></h3>${items.map(p=>`<button class="today-card${overdueProspect(p)?' is-overdue':''}" data-action="calendar-open-prospect" data-id="${attr(p.id)}"><strong>${esc(p.company)}</strong><span>${esc(p.contact_name||'Contact à compléter')}</span><span>${priorityBadge(p)} · ${esc(statusLabel(p.status))}</span><small>Relance : ${formatDateFr(nextReminderDate(p))} · RDV : ${formatDateFr(p.next_meeting)}</small></button>`).join('')||'<p class="empty-table">Aucune action.</p>'}</section>`).join('')}</div></section>`;
 }
 function renderMetrics() {
-  const actifs = state.prospects.filter(activeProspect)
+  const actifs = scopedProspects().filter(activeProspect)
   const aujourdhui = todayIso()
   const duJour = p => [nextReminderDate(p), p.next_meeting].filter(Boolean).includes(aujourdhui)
   const cartes = [
