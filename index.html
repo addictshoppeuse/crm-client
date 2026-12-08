@@ -1347,6 +1347,7 @@ const state = {
   session: null,
   prospects: [],
   profiles: [],
+  markets: [], marketsError: '', marketsLoaded: false,
   membership: null,
   members: [],
   accessReason: '',
@@ -1606,6 +1607,9 @@ async function loadRemote(resubscribe = true) {
     state.supabase.from('prospects').select('*').eq('organization_id', org)
       .order('source_order', { ascending: true, nullsFirst: false }).order('updated_at', { ascending: false }),
     state.supabase.from('organization_settings').select('status_labels,status_colors,pipeline').eq('organization_id', org).maybeSingle(),
+    // Les marches en parallele. loadMarkets() garde sa propre erreur : si la
+    // table n'est pas encore exposee, l'ecran s'ouvre quand meme.
+    loadMarkets(),
   ])
   if (result.error) throw result.error
   if (settings.error) throw settings.error
@@ -4244,6 +4248,134 @@ async function rotateCalendarToken() {
   state.calendarToken = token
 }
 
+/* Les marchés : les zones de prospection. Liste ouverte, donc une vraie
+   table Supabase et non des clés figées. La portée de l’écran et la fiche
+   prospect s’y réfèrent. L’écriture est réservée à l’administrateur, comme
+   la base l’exige déjà.
+   Le rendu et les messages sont des fonctions pures (marketsCardMarkup,
+   marketErrorMessage, marketDeleteBlockMessage) : vérifiables sans session. */
+const MARKETS_DEFAUT = [
+  { label: 'France', currency: 'EUR', position: 0 },
+  { label: 'Maroc', currency: 'MAD', position: 1 },
+]
+
+function marketErrorMessage(error) {
+  const text = `${error?.code || ''} ${error?.message || ''}`
+  if (/PGRST205|Could not find the table|does not exist/i.test(text)) {
+    return 'La table des marchés n’est pas encore exposée dans l’API Supabase. Appliquez la migration, puis exposez « markets » dans le tableau de bord.'
+  }
+  if (/23505|duplicate key/i.test(text)) return 'Ce marché existe déjà.'
+  return error?.message || 'Chargement impossible.'
+}
+
+function marketDeleteBlockMessage(count) {
+  return `Ce marché est utilisé par ${count} prospect${count > 1 ? 's' : ''}. Archivez-le plutôt.`
+}
+
+async function loadMarkets() {
+  if (state.backend !== 'supabase' || !state.supabase || !state.membership) return
+  const { data, error } = await state.supabase.from('markets').select('*')
+    .order('position', { ascending: true }).order('label', { ascending: true })
+  if (error) { state.marketsError = marketErrorMessage(error); state.marketsLoaded = true; return }
+  state.marketsError = ''
+  state.markets = data || []
+  state.marketsLoaded = true
+}
+
+function activeMarkets() { return state.markets.filter(m => !m.archived) }
+
+function marketLabel(id) {
+  if (!id) return ''
+  const found = state.markets.find(m => m.id === id)
+  return found ? found.label : ''
+}
+
+function marketsCardMarkup(markets, isAdmin, errorMessage) {
+  const lignes = markets.map((m, i) => `<div class="pipeline-setting" data-market-row="${attr(m.id)}"><label>${esc(m.label)}${m.archived ? ' <span class="priority-badge">archivé</span>' : ''}</label>${isAdmin ? `<button class="btn" type="button" data-action="market-move" data-id="${attr(m.id)}" data-delta="-1"${i === 0 ? ' disabled' : ''}>←</button><button class="btn" type="button" data-action="market-move" data-id="${attr(m.id)}" data-delta="1"${i === markets.length - 1 ? ' disabled' : ''}>→</button><button class="btn" type="button" data-action="market-archive" data-id="${attr(m.id)}" data-archived="${m.archived ? '0' : '1'}">${m.archived ? 'Réactiver' : 'Archiver'}</button><button class="btn btn-danger" type="button" data-action="market-delete" data-id="${attr(m.id)}">Supprimer</button>` : ''}</div>`).join('')
+  const outils = isAdmin
+    ? `${markets.length ? '' : '<button class="btn btn-dark" type="button" data-action="seed-markets">Créer France et Maroc</button>'}<form class="form-grid" data-form="add-market"><label class="field"><span>Nouveau marché</span><input class="text-input" name="label" maxlength="60" required /></label><label class="field"><span>Monnaie</span><input class="text-input" name="currency" maxlength="3" value="EUR" required /></label><div class="span-2"><button class="btn btn-dark" type="submit">Ajouter</button></div></form>`
+    : '<p class="muted">Les marchés sont gérés par un administrateur.</p>'
+  const alerte = errorMessage ? `<p class="muted">${esc(errorMessage)}</p>` : ''
+  return `<section class="panel settings-card" data-markets-card><h2>Marchés</h2><p class="muted">Un marché par zone de prospection. La portée en haut de l’écran s’y réfère, et chaque fiche en porte un.</p>${alerte}${lignes}${outils}</section>`
+}
+
+function renderMarketsCard() {
+  if (state.backend !== 'supabase') return ''
+  return marketsCardMarkup(state.markets, can('settings'), state.marketsError)
+}
+
+async function seedMarkets() {
+  requirePermission('settings')
+  const { error } = await state.supabase.from('markets').insert(MARKETS_DEFAUT)
+  if (error) throw new Error(marketErrorMessage(error))
+  await loadMarkets()
+}
+
+async function addMarket(label, currency) {
+  requirePermission('settings')
+  const propre = String(label || '').trim()
+  if (!propre || propre.length > 60) throw new Error('Donnez un nom de 1 à 60 caractères.')
+  const monnaie = String(currency || 'EUR').trim().toUpperCase() || 'EUR'
+  if (monnaie.length !== 3) throw new Error('La monnaie tient en trois lettres, par exemple EUR ou MAD.')
+  const { error } = await state.supabase.from('markets')
+    .insert({ label: propre, currency: monnaie, position: state.markets.length })
+  if (error) throw new Error(marketErrorMessage(error))
+  await loadMarkets()
+}
+
+/* Déplacer un marché : on recompose l’ordre voulu, puis on n’écrit que les
+   positions qui changent vraiment. */
+async function moveMarket(id, delta) {
+  requirePermission('settings')
+  const ordre = [...state.markets]
+  const index = ordre.findIndex(m => m.id === id)
+  const cible = index + delta
+  if (index < 0 || cible < 0 || cible >= ordre.length) return
+  const [deplace] = ordre.splice(index, 1)
+  ordre.splice(cible, 0, deplace)
+  for (let i = 0; i < ordre.length; i += 1) {
+    if (Number(ordre[i].position) === i) continue
+    const { error } = await state.supabase.from('markets').update({ position: i }).eq('id', ordre[i].id)
+    if (error) throw new Error(marketErrorMessage(error))
+  }
+  await loadMarkets()
+}
+
+async function archiveMarket(id, archived) {
+  requirePermission('settings')
+  const { error } = await state.supabase.from('markets').update({ archived }).eq('id', id)
+  if (error) throw new Error(marketErrorMessage(error))
+  await loadMarkets()
+}
+
+/* Supprimer : refusé si des fiches portent encore ce marché. Archiver est
+   la sortie normale, elle garde l’historique intact. */
+async function deleteMarket(id) {
+  requirePermission('settings')
+  const { count, error: countError } = await state.supabase.from('prospects')
+    .select('id', { count: 'exact', head: true }).eq('market_id', id)
+  if (countError) throw new Error(marketErrorMessage(countError))
+  if (count) throw new Error(marketDeleteBlockMessage(count))
+  const { error } = await state.supabase.from('markets').delete().eq('id', id)
+  if (error) throw new Error(marketErrorMessage(error))
+  await loadMarkets()
+}
+
+app.addEventListener('submit', async event => {
+  const form = event.target
+  if (form?.dataset?.form !== 'add-market') return
+  event.preventDefault()
+  const data = new FormData(form)
+  try {
+    await addMarket(data.get('label'), data.get('currency'))
+    form.reset()
+    render()
+    toast('Marché ajouté.')
+  } catch (error) {
+    console.error(error)
+    toast(error.message, true)
+  }
+})
 function renderMembersCard() {
   if (!can('members')) return ''
   return `<section class="panel settings-card data-settings"><h2>Membres de l’équipe</h2><p class="muted">Invitez vos collaborateurs. Une désactivation coupe les nouvelles requêtes immédiatement et ferme leur écran au prochain contrôle, sous quelques secondes.</p><form class="form-grid" data-form="invite-member"><label class="field"><span>Nom professionnel</span><input class="text-input" name="invite_display_name" maxlength="120" required /></label><label class="field"><span>Email professionnel</span><input class="text-input" name="invite_email" type="email" maxlength="254" required /></label><div class="span-2"><button class="btn btn-dark" type="submit">Inviter comme collaborateur</button></div></form><div class="activity-history">${state.members.map(m=>`<article><div class="history-heading"><strong>${esc(m.display_name||m.email||'Membre')}</strong><span class="priority-badge">${esc(m.role==='admin'?'Administrateur':'Collaborateur')}</span></div><p>${esc(m.email||'')} · ${esc(m.state==='active'?'Actif':'Désactivé')}</p>${m.user_id===state.session?.user?.id?'':`<div class="settings-actions"><button class="btn" data-action="manage-member" data-id="${attr(m.id)}" data-member-action="${m.state==='active'?'disable':'enable'}">${m.state==='active'?'Désactiver':'Réactiver'}</button><button class="btn" data-action="manage-member" data-id="${attr(m.id)}" data-member-action="set-role" data-member-role="${m.role==='admin'?'collaborator':'admin'}">${m.role==='admin'?'Passer collaborateur':'Passer administrateur'}</button></div>`}</article>`).join('')}</div></section>`
@@ -4258,7 +4390,7 @@ function renderSettings() {
     ? '<label class="btn">Importer une sauvegarde<input type="file" accept=".json,application/json" data-import hidden /></label><button class="btn" data-action="restore-previous">Annuler la dernière restauration</button><button class="btn btn-danger" data-action="clear-data">Effacer les données locales</button>' : remoteRestore
   return `<div class="settings-grid"><section class="panel settings-card"><h2>Apparence</h2><p class="muted">Thème personnel, couleurs de l’interface et codes HEX.</p><button class="btn btn-dark" data-action="open-colors">Personnaliser l’apparence</button>${renderInstallCard()}<h3>Colonnes du pipeline</h3><p class="muted">Afficher, masquer et déplacer les colonnes.</p>${PIPELINE_PREFS.order.map((s,i)=>`<div class="pipeline-setting"><label><input type="checkbox" data-column="${attr(s)}"${checked(!PIPELINE_PREFS.hidden.includes(s))}/> ${esc(statusLabel(s))}</label><button class="btn" data-action="column-move" data-status="${attr(s)}" data-delta="-1"${i===0?' disabled':''}>←</button><button class="btn" data-action="column-move" data-status="${attr(s)}" data-delta="1"${i===PIPELINE_PREFS.order.length-1?' disabled':''}>→</button></div>`).join('')}</section>
   <section class="panel settings-card"><h2>Statuts</h2><p class="muted">Les libellés partagés restent liés aux étapes métier.</p>${sharedSettings}</section>
-  <section class="panel settings-card data-settings"><h2>Données et sauvegardes</h2><p>${state.prospects.length} prospects.</p><p class="muted">L’export contient les prospects et leur historique. La restauration remplace toutes les données partagées dans une seule opération et conserve d’abord une copie locale.</p><div class="settings-actions"><button class="btn btn-dark" data-action="export-json">Exporter JSON</button>${localTools}</div><p class="muted">Conservez les fichiers JSON dans un endroit privé, en dehors de GitHub.</p></section>${renderDigestCard()}${renderCalendarFeedCard()}${renderMembersCard()}</div>`
+  <section class="panel settings-card data-settings"><h2>Données et sauvegardes</h2><p>${state.prospects.length} prospects.</p><p class="muted">L’export contient les prospects et leur historique. La restauration remplace toutes les données partagées dans une seule opération et conserve d’abord une copie locale.</p><div class="settings-actions"><button class="btn btn-dark" data-action="export-json">Exporter JSON</button>${localTools}</div><p class="muted">Conservez les fichiers JSON dans un endroit privé, en dehors de GitHub.</p></section>${renderMarketsCard()}${renderDigestCard()}${renderCalendarFeedCard()}${renderMembersCard()}</div>`
 }
 
 app.addEventListener('input',event=>{
@@ -4309,6 +4441,10 @@ app.addEventListener('click',async event=>{
  try {
   const a=node.dataset.action;
   if(a==='clear-filters'){clearFilters();render();}
+  else if(a==='seed-markets'){await seedMarkets();render();toast('Marches crees.');}
+  else if(a==='market-move'){await moveMarket(node.dataset.id,Number(node.dataset.delta));render();}
+  else if(a==='market-archive'){await archiveMarket(node.dataset.id,node.dataset.archived==='1');render();toast(node.dataset.archived==='1'?'Marche archive.':'Marche reactive.');}
+  else if(a==='market-delete'){if(confirm('Supprimer ce marche ?')){await deleteMarket(node.dataset.id);render();toast('Marche supprime.');}}
   else if(a==='metric-filter'){clearFilters();state.dateFilter=node.dataset.date;state.view='dashboard';state.filterOpen=true;render();}
   else if(a==='export-json') {
     requirePermission('export')
