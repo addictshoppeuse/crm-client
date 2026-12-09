@@ -11,3 +11,10 @@ docs/
 
 # Maquettes de travail, jamais publiees : le depot est public.
 maquette-*.html
+
+# Registre de travail des agents (plans, briefs, journaux d'essais) : local.
+.superpowers/
+
+# Echanges LinkedIn et mail archives sur le disque : donnees personnelles,
+# le depot est public, elles n'y entrent jamais.
+index case message linkedin et mail/
