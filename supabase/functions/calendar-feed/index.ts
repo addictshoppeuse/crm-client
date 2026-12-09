@@ -36,6 +36,32 @@ function stampUtc(value: string | Date) {
   return new Date(value).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')
 }
 
+// « Aujourd'hui » du point de vue de l'utilisatrice : le flux est publié en Europe/Paris,
+// pas en UTC, sinon avant 1 h du matin le serveur en serait encore à la veille.
+function todayInParis() {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris' }).format(new Date())
+}
+
+const NUDGE_DAYS = new Set([2, 4]) // mardi et jeudi
+const MAX_NUDGES = 8 // quatre semaines de rappels au plus : une relance oubliée n'inonde pas l'agenda
+
+// Jours de rappel d'une relance en retard : les mardis et jeudis qui suivent sa date,
+// jusqu'à aujourd'hui inclus, les huit derniers seulement.
+// Vide si la relance est aujourd'hui ou à venir.
+function nudgeDays(reminderIso: string, todayIso: string) {
+  const end = new Date(todayIso + 'T12:00:00Z')
+  const first = new Date(reminderIso + 'T12:00:00Z')
+  if (Number.isNaN(end.getTime()) || Number.isNaN(first.getTime())) return []
+  first.setUTCDate(first.getUTCDate() + 1)
+  const floor = new Date(end) // on ne balaie pas dix ans de retard pour n'en garder que huit jours
+  floor.setUTCDate(floor.getUTCDate() - MAX_NUDGES * 7)
+  const days: string[] = []
+  for (const d = new Date(Math.max(first.getTime(), floor.getTime())); d <= end; d.setUTCDate(d.getUTCDate() + 1)) {
+    if (NUDGE_DAYS.has(d.getUTCDay())) days.push(d.toISOString().slice(0, 10))
+  }
+  return days.slice(-MAX_NUDGES)
+}
+
 function event(uid: string, summary: string, p: Prospect, opts: { allDay?: string; start?: string; kind: string }) {
   const desc = [
     p.contact_name ? `Contact : ${p.contact_name}${p.contact_role ? ' — ' + p.contact_role : ''}` : '',
@@ -84,11 +110,19 @@ Deno.serve(async req => {
     .eq('organization_id', pref.organization_id)
   if (error) return new Response('Erreur de lecture', { status: 500 })
 
+  const todayIso = todayInParis()
   const events: string[] = []
   for (const p of (rows || []) as Prospect[]) {
     const active = !CLOSED_STATUSES.has(p.status)
     const reminder = p.reminder_date || p.followup_date
-    if (active && reminder) events.push(event(`relance-${p.id}`, `Relance : ${p.company}`, p, { allDay: reminder, kind: 'Relance' }))
+    if (active && reminder) {
+      // La relance garde son événement à sa date : il ne disparaît jamais de l'agenda.
+      events.push(event(`relance-${p.id}`, `Relance : ${p.company}`, p, { allDay: reminder, kind: 'Relance' }))
+      // Et tant qu'elle n'est pas traitée, elle revient se rappeler les mardis et jeudis.
+      for (const day of nudgeDays(reminder.slice(0, 10), todayIso)) {
+        events.push(event(`relance-${p.id}-${day}`, `Relance en retard : ${p.company}`, p, { allDay: day, kind: 'Relance' }))
+      }
+    }
     if (active && p.next_meeting) events.push(event(`rdv-${p.id}`, `RDV : ${p.company}`, p, { start: p.next_meeting, kind: 'Rendez-vous' }))
     if (p.contract_end) events.push(event(`contrat-${p.id}`, `Fin de contrat : ${p.company}`, p, { allDay: p.contract_end, kind: 'Fin de contrat' }))
   }
