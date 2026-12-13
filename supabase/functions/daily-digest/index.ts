@@ -1,4 +1,4 @@
-// Rappel quotidien par email : relances du jour et en retard, envoyé à chaque membre actif
+// Rappel par email, le mardi et le jeudi seulement : relances du jour et en retard, envoyé à chaque membre actif
 // (sauf ceux qui ont désactivé le rappel dans Paramètres) via Gmail (SMTP + mot de passe d'application).
 // Déclenchée par pg_cron (voir migration 202609200005) avec l'en-tête `x-digest-secret`.
 // À déployer sans vérification de JWT : `supabase functions deploy daily-digest --no-verify-jwt`.
@@ -15,6 +15,7 @@ import { json } from '../_shared/authorization.ts'
 
 const TIME_ZONE = 'Europe/Paris'
 const SEND_HOUR = 10
+const SEND_DAYS = new Set([2, 4]) // mardi et jeudi (0 = dimanche)
 const CLOSED_STATUSES = new Set(['Gagné', 'Perdu'])
 
 type Prospect = {
@@ -39,6 +40,11 @@ function parisDate(value: Date | string | null) {
 
 function parisHour() {
   return Number(new Intl.DateTimeFormat('en-GB', { timeZone: TIME_ZONE, hour: 'numeric', hour12: false }).format(new Date()))
+}
+
+function parisWeekday() {
+  const short = new Intl.DateTimeFormat('en-US', { timeZone: TIME_ZONE, weekday: 'short' }).format(new Date())
+  return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(short)
 }
 
 function formatFr(iso: string) {
@@ -70,7 +76,7 @@ function buildEmail(name: string, today: string, dueToday: Prospect[], overdue: 
   ${section('Appels / rendez-vous du jour', '#1d4ed8', meetings.map(p => line(p, null)))}
   ${section('En retard', '#9a2525', overdue.map(p => line(p, nextReminder(p))))}
   <p style="margin:26px 0 0"><a href="${crmUrl}" style="display:inline-block;background:#41277C;color:#fff;text-decoration:none;padding:11px 18px;border-radius:9px;font-weight:700">Ouvrir le CRM</a></p>
-  <p style="margin:22px 0 0;font-size:12px;color:#6b7280">Vous recevez ce rappel chaque matin à 10 h. Pour l’arrêter : Paramètres → Rappel quotidien dans le CRM.</p>
+  <p style="margin:22px 0 0;font-size:12px;color:#6b7280">Vous recevez ce rappel le mardi et le jeudi à 10 h. Pour l’arrêter : Paramètres → Rappel par email dans le CRM.</p>
 </div>`
   const text = [
     `Vos relances du ${formatFr(today)}`,
@@ -113,6 +119,7 @@ Deno.serve(async req => {
   const body = await req.json().catch(() => ({})) as { force?: boolean; dryRun?: boolean }
   const hour = parisHour()
   if (!body.force && hour !== SEND_HOUR) return json({ skipped: true, reason: `Il est ${hour} h à Paris, envoi prévu à ${SEND_HOUR} h` })
+  if (!body.force && !SEND_DAYS.has(parisWeekday())) return json({ skipped: true, reason: 'Envoi prévu le mardi et le jeudi seulement' })
 
   const url = Deno.env.get('SUPABASE_URL')
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')

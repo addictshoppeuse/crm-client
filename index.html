@@ -4236,7 +4236,7 @@ function renderMetrics() {
 function renderDigestCard() {
   if (state.backend !== 'supabase') return ''
   const on = state.dailyDigest !== false
-  return `<section class="panel settings-card"><h2>Rappel quotidien</h2><p class="muted">Chaque matin à 10 h, un email récapitule vos relances du jour, vos appels / rendez-vous et les retards.</p>
+  return `<section class="panel settings-card"><h2>Rappel par email</h2><p class="muted">Le mardi et le jeudi à 10 h, un email récapitule vos relances du jour, vos appels / rendez-vous et les retards.</p>
   <label class="toggle-row"><input type="checkbox" data-digest="1" ${on ? 'checked' : ''} /> <span>Recevoir le rappel par email${state.membership?.email ? ` (${esc(state.membership.email)})` : ''}</span></label></section>`
 }
 
@@ -4497,7 +4497,7 @@ app.addEventListener('change',async event=>{
   }
   else if(input.dataset.change==='quick-status') {await updateProspect(input.dataset.id,{status:input.value});await loadTimeline(input.dataset.id);render();}
   else if(input.dataset.advanced) {state[input.dataset.advanced]=input.value;render();}
-  else if(input.dataset.digest) {await saveDailyDigest(input.checked);toast(input.checked?'Rappel quotidien activé.':'Rappel quotidien désactivé.');}
+  else if(input.dataset.digest) {await saveDailyDigest(input.checked);toast(input.checked?'Rappel par email activé.':'Rappel par email désactivé.');}
   else if(input.dataset.pipelineSort) {PIPELINE_PREFS[input.dataset.pipelineSort]=input.value;localStorage.setItem('dovozo-pipeline',JSON.stringify(PIPELINE_PREFS));if(state.backend==='supabase'&&can('settings'))await saveSharedSettings();render();}
   else if(input.dataset.column) {const s=input.dataset.column;PIPELINE_PREFS.hidden=input.checked?PIPELINE_PREFS.hidden.filter(x=>x!==s):[...new Set([...PIPELINE_PREFS.hidden,s])];localStorage.setItem('dovozo-pipeline',JSON.stringify(PIPELINE_PREFS));if(state.backend==='supabase'&&can('settings'))await saveSharedSettings();render();}
   else if(input.hasAttribute('data-import')) {
