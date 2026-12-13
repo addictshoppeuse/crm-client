@@ -721,8 +721,11 @@ body.has-expanded::after { content:""; position:fixed; inset:0; background:rgba(
 .top-brand { padding-right: 4px; }
 .top-nav-wrap { min-width: 0; }
 .top-tools { gap: 10px !important; position: relative; }
-.market-scope{max-width:160px;min-width:120px}
-@media(max-width:600px){.market-scope{max-width:104px;min-width:0}}
+/* Portée de marché : sur la ligne de la date, hors de la barre du haut qu'elle faisait déborder. */
+.page-head-compact{align-items:center}
+.page-head-compact .current-date{margin-left:auto;padding-top:0}
+.market-scope{width:auto;max-width:220px;min-width:150px}
+@media(max-width:600px){.market-scope{max-width:100%;min-width:0}}
 
 .top-icon-btn {
   width: 42px;
@@ -3497,7 +3500,6 @@ function renderAppShell() {
             ${state.query ? '<button type="button" class="search-clear-btn" data-action="clear-search" aria-label="Effacer la recherche">×</button>' : ''}
           </div>` : ''}
         </div>
-        ${renderMarketScopePicker()}
         <button type="button" class="top-icon-btn settings-icon-btn ${state.view === 'settings' ? 'active' : ''}" data-action="nav" data-view="settings" title="Paramètres" aria-label="Paramètres"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9.5 3-.6 2.4-2 .9-2.2-.7-2.5 4.3 1.7 1.7v2.3l-1.7 1.7 2.5 4.3 2.2-.7 2 .9.6 2.4h5l.6-2.4 2-.9 2.2.7 2.5-4.3-1.7-1.7v-2.3l1.7-1.7-2.5-4.3-2.2.7-2-.9L14.5 3z"/><circle cx="12" cy="12" r="3"/></svg></button>
         <button type="button" class="quick-add-btn" data-action="add-prospect" title="Ajouter un prospect" aria-label="Ajouter un prospect">+</button>
         <div class="user-menu">
@@ -3510,7 +3512,7 @@ function renderAppShell() {
       </div>
     </header>
     <main class="page">
-      <div class="page-head page-head-compact"><div class="current-date">${esc(formatLongDateFr())}</div></div>
+      <div class="page-head page-head-compact">${renderMarketScopePicker()}<div class="current-date">${esc(formatLongDateFr())}</div></div>
       ${content}
     </main>
     ${state.editor ? renderEditor() : ''}
