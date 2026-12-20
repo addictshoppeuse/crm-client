@@ -2605,8 +2605,10 @@ app.addEventListener('click', async event => {
   const node = event.target.closest('[data-action="nav"]')
   if (!node) return
   try {
-    if (node.dataset.view === 'temps' && !state.timeLoaded) { await loadTimeData(); render() }
-    if (node.dataset.view === 'finances' && !state.financeLoaded) { await loadFinanceData(); render() }
+    // Relus a chaque ouverture : une saisie faite sur un autre appareil
+    // (le telephone, le PC) doit apparaitre sans recharger la page.
+    if (node.dataset.view === 'temps') { await loadTimeData(); if (state.view === 'temps') render() }
+    if (node.dataset.view === 'finances') { await loadFinanceData(); if (state.view === 'finances') render() }
     // Relus à chaque ouverture : ils dépendent des fiches, qu'on vient
     // justement de modifier (statut, marché) avant de venir voir où on en est.
     if (node.dataset.view === 'objectifs') { await loadObjectiveData(); if (state.view === 'objectifs') render() }
@@ -3685,7 +3687,8 @@ function renderEditor() {
     contact_date: '', followup_date: '', next_meeting: '', competitor: '', contract_end: '', reminder_date: '', priority: 'Normale', notes: '',
     // On prospecte le marche qu'on regarde : la portee preremplit le champ.
     // '' et 'none' ne designent aucun marche, elles ne preremplissent rien.
-    market_id: state.marketScope && state.marketScope !== 'none' ? state.marketScope : '',
+    // Un marche archive ne prerempli rien : on ne prospecte plus dessus.
+    market_id: state.markets.some(m => m.id === state.marketScope && !m.archived) ? state.marketScope : '',
   }
   return `<div class="modal-layer" data-action="modal-backdrop">
     <section class="modal" role="dialog" aria-modal="true" aria-label="${creating ? 'Ajouter un prospect' : 'Modifier le prospect'}">
@@ -4230,6 +4233,17 @@ function prospectsInScope(list, scope) {
    portee et risquerait de les ecraser a l'enregistrement. */
 function scopedProspects() { return prospectsInScope(state.prospects, state.marketScope) }
 
+/* Apres un changement de portee : la fiche ouverte a droite, si elle n'en
+   fait plus partie, se ferme. Sinon on lit « Maroc » en haut et une fiche
+   France a cote. Une saisie en cours la garde ouverte : rien ne se perd. */
+function closeOutOfScopeProspect() {
+  const id = state.editor?.id || state.selectedId
+  if (!id || dirtyFields().length) return
+  if (scopedProspects().some(p => p.id === id)) return
+  if (state.editor?.id === id) state.editor = null
+  if (state.selectedId === id) { state.selectedId = null; state.timeline = [] }
+}
+
 function advancedFilter(rows) {
   return rows.filter(p=>{
     if(state.priorityFilter && priorityValue(p.priority)!==state.priorityFilter) return false;
@@ -4446,23 +4460,28 @@ function marketsCardMarkup(markets, isAdmin, errorMessage) {
 }
 
 /* La portée retenue par l’utilisatrice : '' = tous les marchés, 'none' = les
-   fiches sans marché, sinon l’identifiant d’un marché actif. Une portée qui
-   désigne un marché archivé ou disparu retombe sur « tous », sans bruit :
-   mieux vaut trop voir que croire sa liste vide. */
+   fiches sans marché, sinon l’identifiant d’un marché, archivé compris : ses
+   fiches restent à retrouver. Une portée qui désigne un marché disparu
+   retombe sur « tous », sans bruit : mieux vaut trop voir que croire sa
+   liste vide. */
 function sanitizeMarketScope(scope, markets) {
   if (!scope || scope === 'none') return scope || ''
-  return markets.some(m => m.id === scope && !m.archived) ? scope : ''
+  return markets.some(m => m.id === scope) ? scope : ''
 }
 
-function marketScopePickerMarkup(markets, scope) {
-  const actifs = markets.filter(m => !m.archived)
+/* Les marchés du sélecteur de portée : les actifs, puis les archivés qui
+   portent encore des fiches (ou la portée en cours). Sans eux, ces fiches
+   n'étaient visibles que sous « Tous les marchés », sans que rien le dise. */
+function marketScopePickerMarkup(markets, scope, prospects = []) {
+  const avecFiches = new Set(prospects.map(p => p.market_id).filter(Boolean))
+  const actifs = markets.filter(m => !m.archived || avecFiches.has(m.id) || m.id === scope)
   /* Sans marche actif ET sans portee, il n'y a rien a choisir. Mais une
      portee en place sans marche a montrer — marches illisibles, ou tous
      archives — garde son selecteur : sinon l'ecran filtre sans issue. */
   if (!actifs.length && !scope) return ''
   const inconnu = scope && scope !== 'none' && !actifs.some(m => m.id === scope)
   const options = [`<option value=""${scope ? '' : ' selected'}>Tous les marchés</option>`]
-    .concat(actifs.map(m => `<option value="${attr(m.id)}"${scope === m.id ? ' selected' : ''}>${esc(m.label)}</option>`))
+    .concat(actifs.map(m => `<option value="${attr(m.id)}"${scope === m.id ? ' selected' : ''}>${esc(m.label)}${m.archived ? ' (archivé)' : ''}</option>`))
     .concat(inconnu ? [`<option value="${attr(scope)}" selected>Marché non chargé</option>`] : [])
     .concat([`<option value="none"${scope === 'none' ? ' selected' : ''}>Sans marché</option>`])
     .join('')
@@ -4471,7 +4490,7 @@ function marketScopePickerMarkup(markets, scope) {
 
 function renderMarketScopePicker() {
   if (state.backend !== 'supabase') return ''
-  return marketScopePickerMarkup(state.markets, state.marketScope)
+  return marketScopePickerMarkup(state.markets, state.marketScope, state.prospects)
 }
 
 async function saveMarketScope(scope) {
@@ -4557,21 +4576,36 @@ async function archiveMarket(id, archived) {
 
 /* Supprimer : refusé si des fiches portent encore ce marché. Archiver est
    la sortie normale, elle garde l’historique intact. */
-async function deleteMarket(id) {
-  requirePermission('settings')
+/* Ce qui empeche de supprimer un marche, ou '' s'il peut l'etre. Appele
+   AVANT la confirmation : demander « Supprimer ? » pour refuser ensuite
+   laissait croire que la reponse comptait. Les objectifs des collegues ne
+   sont pas lisibles ici (ils sont personnels) : la base les refuse, et
+   marketErrorMessage le traduit. */
+async function marketDeleteBlocker(id) {
   const { count, error: countError } = await state.supabase.from('prospects')
     .select('id', { count: 'exact', head: true }).eq('market_id', id)
   if (countError) throw new Error(marketErrorMessage(countError))
-  if (count) throw new Error(marketDeleteBlockMessage(count))
+  if (count) return marketDeleteBlockMessage(count)
   // Les modèles aussi, archivés compris : la base refuserait, sans l’expliquer.
   const { count: modeles, error: modelesError } = await state.supabase.from('message_templates')
     .select('id', { count: 'exact', head: true }).eq('market_id', id)
   if (modelesError) throw new Error(templateErrorMessage(modelesError))
-  if (modeles) throw new Error(`Ce marché porte ${modeles} modèle${modeles > 1 ? 's' : ''} de message. Archivez-le plutôt.`)
+  if (modeles) return `Ce marché porte ${modeles} modèle${modeles > 1 ? 's' : ''} de message. Archivez-le plutôt.`
   const { count: envois, error: envoisError } = await state.supabase.from('template_sends')
     .select('id', { count: 'exact', head: true }).eq('market_id', id)
   if (envoisError) throw new Error(marketErrorMessage(envoisError))
-  if (envois) throw new Error(`Ce marché a ${envois} envoi${envois > 1 ? 's notés' : ' noté'}. Archivez-le plutôt.`)
+  if (envois) return `Ce marché a ${envois} envoi${envois > 1 ? 's notés' : ' noté'}. Archivez-le plutôt.`
+  const { count: objectifs, error: objectifsError } = await state.supabase.from('objectives')
+    .select('id', { count: 'exact', head: true }).eq('market_id', id)
+  if (objectifsError) throw new Error(marketErrorMessage(objectifsError))
+  if (objectifs) return `Ce marché est visé par ${objectifs > 1 ? `${objectifs} de vos objectifs` : 'un de vos objectifs'}. Archivez-le plutôt.`
+  return ''
+}
+
+async function deleteMarket(id) {
+  requirePermission('settings')
+  const blocker = await marketDeleteBlocker(id)
+  if (blocker) throw new Error(blocker)
   const { error } = await state.supabase.from('markets').delete().eq('id', id)
   if (error) throw new Error(marketErrorMessage(error))
   await loadMarkets()
@@ -4977,6 +5011,7 @@ app.addEventListener('change',async event=>{
   else if(input.hasAttribute('data-market-scope')) {
    try { await saveMarketScope(input.value) }
    catch(error) { console.error(error);render();return toast('La portée n’a pas pu être enregistrée.',true); }
+   closeOutOfScopeProspect();
    render();
   }
   else if(input.hasAttribute('data-results-market')) {state.resultsMarket=input.value;render();}
@@ -5022,7 +5057,7 @@ app.addEventListener('click',async event=>{
   else if(a==='seed-markets'){await seedMarkets();render();toast('Marchés créés.');}
   else if(a==='market-move'){await moveMarket(node.dataset.id,Number(node.dataset.delta));render();}
   else if(a==='market-archive'){await archiveMarket(node.dataset.id,node.dataset.archived==='1');render();toast(node.dataset.archived==='1'?'Marché archivé.':'Marché réactivé.');}
-  else if(a==='market-delete'){if(confirm('Supprimer ce marché ?')){await deleteMarket(node.dataset.id);render();toast('Marché supprimé.');}}
+  else if(a==='market-delete'){requirePermission('settings');const bloque=await marketDeleteBlocker(node.dataset.id);if(bloque){toast(bloque,true)}else if(confirm('Supprimer ce marché ?')){await deleteMarket(node.dataset.id);render();toast('Marché supprimé.');}}
   else if(a==='template-copy'){const t=state.templates.find(x=>x.id===node.dataset.id);if(!t)return;const objet=node.dataset.part==='subject';await copyText(objet?t.subject:t.body);toast(objet?'Objet copié.':'Message copié.');}
   else if(['template-send','send-retry','send-reply','send-remove'].includes(a)) {
     // Bloqué le temps de l'écriture : un double clic ne compte pas deux envois.
