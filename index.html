@@ -916,6 +916,8 @@ body.has-expanded::after { content:""; position:fixed; inset:0; background:rgba(
 .obj-name{display:grid;gap:3px}
 .obj-name strong{font-size:14px;font-weight:600;overflow-wrap:anywhere}
 .obj-name small{color:var(--muted);font-size:11px}
+.obj-market{background:#eef0f4;color:#495366;margin-left:4px}
+.obj-unattached{font-size:12px;margin:14px 0 0}
 .obj-value{color:var(--muted);font-size:12px;white-space:nowrap}
 .obj-check{display:flex;gap:9px;align-items:center;font-size:13px;cursor:pointer}
 .obj-check input{width:17px;height:17px;accent-color:#3f7a12;cursor:pointer}
@@ -2605,8 +2607,10 @@ app.addEventListener('click', async event => {
   try {
     if (node.dataset.view === 'temps' && !state.timeLoaded) { await loadTimeData(); render() }
     if (node.dataset.view === 'finances' && !state.financeLoaded) { await loadFinanceData(); render() }
-    if (node.dataset.view === 'objectifs' && !state.objLoaded) { await loadObjectiveData(); render() }
-    if (node.dataset.view === 'bilan' && !state.bilanLoaded) { await loadBilanData(); render() }
+    // Relus à chaque ouverture : ils dépendent des fiches, qu'on vient
+    // justement de modifier (statut, marché) avant de venir voir où on en est.
+    if (node.dataset.view === 'objectifs') { await loadObjectiveData(); if (state.view === 'objectifs') render() }
+    if (node.dataset.view === 'bilan') { await loadBilanData(); if (state.view === 'bilan') render() }
   } catch (error) {
     toast(timeErrorMessage(error), true)
   }
@@ -3022,7 +3026,7 @@ function shiftObjMonth(direction) {
 async function loadObjectiveData() {
   if (state.backend !== 'supabase' || !state.supabase || !state.membership) return
   const month = objMonth(), end = objMonthEnd(), next = objNextMonth()
-  const [objectives, categories, timeTotals, history, subRevenue, newSubs, commissions, revenues, expenses] = await Promise.all([
+  const [objectives, categories, timeTotals, history, subRevenue, newSubs, commissions, revenues, expenses, parMarche] = await Promise.all([
     state.supabase.from('objectives').select('*').eq('period_month', month)
       .order('position', { ascending: true }).order('created_at', { ascending: true }),
     state.supabase.from('time_categories').select('id,is_prospection'),
@@ -3033,8 +3037,9 @@ async function loadObjectiveData() {
     state.supabase.from('commissions').select('amount').eq('period_month', month),
     state.supabase.from('revenues').select('amount').gte('received_on', month).lte('received_on', end),
     state.supabase.from('expenses').select('amount').gte('spent_on', month).lte('spent_on', end),
+    state.supabase.from('monthly_market_measures').select('market_id,kind,value').eq('period_month', month),
   ])
-  const answers = [objectives, categories, timeTotals, history, subRevenue, newSubs, commissions, revenues, expenses]
+  const answers = [objectives, categories, timeTotals, history, subRevenue, newSubs, commissions, revenues, expenses, parMarche]
   const failed = answers.find(r => r.error)
   if (failed) { state.objError = timeErrorMessage(failed.error); state.objLoaded = true; return }
   state.objError = ''
@@ -3065,6 +3070,7 @@ async function loadObjectiveData() {
     commissions: commissionsTotal,
     ca_total: caTotal,
     marge: caTotal - depenses,
+    parMarche: measuresByMarket(parMarche.data || []),
   }
   state.objLoaded = true
 }
@@ -3077,17 +3083,38 @@ function formatObjectiveValue(kind, value) {
   return String(Math.round(n))
 }
 
-function objectiveMeasure(kind) {
-  if (kind === 'manuel' || !state.objMeasures) return null
-  const value = state.objMeasures[kind]
+/* Les lignes de monthly_market_measures, rangées par marché puis par nature.
+   La clé '' porte ce qui n'est rattaché à aucun marché. Une nature peut tenir
+   sur plusieurs lignes (le chiffre d'affaires a trois sources) : on additionne. */
+function measuresByMarket(rows) {
+  const out = {}
+  for (const row of rows) {
+    const market = out[row.market_id || ''] ||= {}
+    market[row.kind] = (market[row.kind] || 0) + (Number(row.value) || 0)
+  }
+  return out
+}
+
+/* Les natures sans source par marché : les dépenses et le temps sont globaux.
+   La base refuse aussi ces couples. */
+const KINDS_SANS_MARCHE = ['marge', 'heures', 'heures_prospection']
+
+/* L'avancement d'un objectif, sur son marché s'il en vise un. Un marché sans
+   aucune ligne ce mois-là vaut zéro ; null veut dire « pas mesurable ». */
+function objectiveMeasure(objective, mesures) {
+  if (objective.kind === 'manuel' || !mesures) return null
+  const value = objective.market_id
+    ? (mesures.parMarche ? mesures.parMarche[objective.market_id]?.[objective.kind] ?? 0 : null)
+    : mesures[objective.kind]
   return Number.isFinite(value) ? value : null
 }
 
+/* Les mesures sont toujours passées explicitement. Un défaut implicite avait
+   laissé filter(objectiveReached) transmettre l'index de la ligne à leur
+   place : seul le premier objectif chiffré comptait dans le taux. */
 function objectiveReached(objective, mesures) {
   if (objective.kind === 'manuel') return !!objective.done
-  const value = mesures
-    ? (Number.isFinite(mesures[objective.kind]) ? mesures[objective.kind] : null)
-    : objectiveMeasure(objective.kind)
+  const value = objectiveMeasure(objective, mesures)
   const target = Number(objective.target) || 0
   if (value === null || !target) return false
   return value >= target
@@ -3095,22 +3122,38 @@ function objectiveReached(objective, mesures) {
 
 function objectiveRate() {
   if (!state.objectives.length) return null
-  const reached = state.objectives.filter(objectiveReached).length
+  const reached = state.objectives.filter(o => objectiveReached(o, state.objMeasures)).length
   return Math.round((reached / state.objectives.length) * 100)
 }
 
 /* --- Rendu --- */
 
+/* Le marché visé, pour que deux objectifs de même nature se distinguent. */
+function objectiveMarketBadge(objective) {
+  return objective.market_id ? ` <span class="priority-badge obj-market">${esc(templateMarketLabel(objective, state.markets))}</span>` : ''
+}
+
+/* Ce que les objectifs par marché ne peuvent pas compter. Sans cette mention,
+   la somme des marchés serait inférieure au total sans explication. */
+function unattachedNote(objectives, mesures) {
+  const vides = mesures?.parMarche?.['']
+  if (!vides) return ''
+  const natures = objectiveKinds().filter(k => vides[k.value] > 0 && objectives.some(o => o.market_id && o.kind === k.value))
+  if (!natures.length) return ''
+  const detail = natures.map(k => `${k.label} : ${formatObjectiveValue(k.value, vides[k.value])}`).join(' · ')
+  return `<p class="muted obj-unattached">Sans marché ce mois-ci, donc compté dans aucun objectif par marché — ${esc(detail)}. Ce sont des fiches sans marché ou des recettes sans client.</p>`
+}
+
 function renderObjectiveRow(objective) {
   const kind = objectiveKind(objective.kind)
-  const reached = objectiveReached(objective)
+  const reached = objectiveReached(objective, state.objMeasures)
   let middle, value
   if (objective.kind === 'manuel') {
     middle = `<label class="obj-check"><input type="checkbox" data-obj-done="${attr(objective.id)}"${checked(reached)} />
       <span>${reached ? 'Fait' : 'À faire'}</span></label>`
     value = ''
   } else {
-    const measured = objectiveMeasure(objective.kind)
+    const measured = objectiveMeasure(objective, state.objMeasures)
     const target = Number(objective.target) || 0
     const pct = measured === null || !target
       ? 0
@@ -3121,7 +3164,7 @@ function renderObjectiveRow(objective) {
       : `${esc(formatObjectiveValue(objective.kind, measured))} / ${esc(formatObjectiveValue(objective.kind, target))} · ${pct} %`
   }
   return `<div class="obj-row${reached ? ' obj-done' : ''}">
-    <span class="obj-name"><strong>${esc(objective.label)}</strong><small>${esc(kind.label)}</small></span>
+    <span class="obj-name"><strong>${esc(objective.label)}</strong><small>${esc(kind.label)}${objectiveMarketBadge(objective)}</small></span>
     ${middle}
     <span class="obj-value">${value}</span>
     <span class="obj-actions">
@@ -3137,6 +3180,7 @@ function renderObjectiveForm() {
     <label class="field"><span>Nature</span><select class="select-input" name="kind">
       ${objectiveKinds().map(k => `<option value="${attr(k.value)}">${esc(k.label)}</option>`).join('')}
     </select></label>
+    ${state.markets.some(m => !m.archived) ? `<label class="field"><span>Marché</span><select class="select-input" name="market_id" data-obj-market><option value="" selected>Tous les marchés</option>${state.markets.filter(m => !m.archived).map(m => `<option value="${attr(m.id)}">${esc(m.label)}</option>`).join('')}</select></label>` : ''}
     <label class="field"><span>Cible</span><input class="text-input" name="target" placeholder="Vide si à cocher" /></label>
     <button class="btn btn-dark" type="submit">Ajouter</button>
   </form>`
@@ -3147,7 +3191,7 @@ function renderObjectifs() {
     return `<section class="panel today-panel"><h2>Objectifs</h2><p class="muted">Les objectifs nécessitent la connexion à Supabase. Ils ne sont pas disponibles en mode local.</p></section>`
   }
   const rate = objectiveRate()
-  const reached = state.objectives.filter(objectiveReached).length
+  const reached = state.objectives.filter(o => objectiveReached(o, state.objMeasures)).length
   const measures = state.objMeasures || {}
   return `<section class="panel today-panel time-panel" data-panel="objectifs">
     <div class="section-heading">
@@ -3166,7 +3210,7 @@ function renderObjectifs() {
     </div>
     ${renderObjectiveForm()}
     ${state.objectives.length
-      ? `<section class="time-bars"><h3>Mes objectifs</h3>${state.objectives.map(renderObjectiveRow).join('')}</section>`
+      ? `<section class="time-bars"><h3>Mes objectifs</h3>${state.objectives.map(renderObjectiveRow).join('')}${unattachedNote(state.objectives, state.objMeasures)}</section>`
       : `<div class="time-empty"><p>Aucun objectif pour ${esc(monthLabelFr(objMonth()))}.</p>
          <p class="muted">Un objectif chiffré se mesure tout seul : heures, contacts, abonnements, commissions, chiffre d’affaires, marge. Un objectif « à cocher » se coche à la main.</p></div>`}
   </section>`
@@ -3194,6 +3238,7 @@ app.addEventListener('click', async event => {
         label: source.label,
         kind: source.kind,
         target: source.target,
+        market_id: source.market_id || null,
         position: source.position,
       })
       if (error) throw error
@@ -3208,6 +3253,18 @@ app.addEventListener('click', async event => {
   } catch (error) {
     toast(timeErrorMessage(error), true)
   }
+})
+
+/* La marge et les heures n'existent pas par marché : le choix se ferme et le dit,
+   plutôt que d'être ignoré à l'enregistrement. */
+app.addEventListener('change', event => {
+  const form = event.target.closest?.('[data-obj-form="new"]')
+  const market = form?.querySelector('[data-obj-market]')
+  if (!market || event.target.name !== 'kind') return
+  const ferme = KINDS_SANS_MARCHE.includes(event.target.value)
+  if (ferme) market.value = ''
+  market.disabled = ferme
+  market.title = ferme ? 'Les heures et la marge ne se mesurent pas par marché.' : ''
 })
 
 app.addEventListener('change', async event => {
@@ -3234,6 +3291,7 @@ app.addEventListener('submit', async event => {
   const label = String(data.get('label') || '').trim()
   const kind = String(data.get('kind') || 'manuel')
   if (!label) { toast('Donnez un nom à l’objectif.', true); return }
+  const market_id = KINDS_SANS_MARCHE.includes(kind) ? null : nullable(data.get('market_id'))
   let target = null
   if (kind !== 'manuel') {
     target = parseMontant(data.get('target'))
@@ -3250,6 +3308,7 @@ app.addEventListener('submit', async event => {
       label,
       kind,
       target,
+      market_id,
       position: state.objectives.length,
     })
     if (error) throw error
@@ -3290,7 +3349,7 @@ function shiftBilanMonth(direction) {
 async function loadBilanData() {
   if (state.backend !== 'supabase' || !state.supabase || !state.membership) return
   const month = bilanMonth(), end = bilanMonthEnd(), next = bilanNextMonth()
-  const [categories, timeTotals, history, subRevenue, newSubs, commissions, revenues, expenses, objectives] = await Promise.all([
+  const [categories, timeTotals, history, subRevenue, newSubs, commissions, revenues, expenses, objectives, parMarche] = await Promise.all([
     state.supabase.from('time_categories').select('id,label,color,is_prospection,position').order('position', { ascending: true }),
     state.supabase.from('monthly_time_totals').select('category_id,minutes').eq('period_month', month),
     state.supabase.from('status_history').select('to_status').gte('changed_at', month).lt('changed_at', next),
@@ -3301,8 +3360,9 @@ async function loadBilanData() {
     state.supabase.from('expenses').select('amount').gte('spent_on', month).lte('spent_on', end),
     state.supabase.from('objectives').select('*').eq('period_month', month)
       .order('position', { ascending: true }).order('created_at', { ascending: true }),
+    state.supabase.from('monthly_market_measures').select('market_id,kind,value').eq('period_month', month),
   ])
-  const answers = [categories, timeTotals, history, subRevenue, newSubs, commissions, revenues, expenses, objectives]
+  const answers = [categories, timeTotals, history, subRevenue, newSubs, commissions, revenues, expenses, objectives, parMarche]
   const failed = answers.find(r => r.error)
   if (failed) { state.bilanError = timeErrorMessage(failed.error); state.bilanLoaded = true; return }
   state.bilanError = ''
@@ -3343,11 +3403,12 @@ async function loadBilanData() {
     commissions: commissionsTotal,
     ca_total: ca,
     marge,
+    parMarche: measuresByMarket(parMarche.data || []),
   }
   const objectifs = (objectives.data || []).map(o => ({
     ...o,
     atteint: objectiveReached(o, mesures),
-    mesure: o.kind === 'manuel' ? null : mesures[o.kind] ?? null,
+    mesure: objectiveMeasure(o, mesures),
   }))
 
   state.bilan = {
@@ -3439,14 +3500,14 @@ function renderBilanObjectifs(b) {
     const detail = o.kind === 'manuel'
       ? (o.atteint ? 'Coché' : 'Pas coché')
       : `${esc(formatObjectiveValue(o.kind, o.mesure || 0))} sur ${esc(formatObjectiveValue(o.kind, o.target || 0))}`
-    return `<tr><td>${esc(o.label)}</td><td class="muted">${esc(kind.label)}</td>
+    return `<tr><td>${esc(o.label)}</td><td class="muted">${esc(kind.label)}${objectiveMarketBadge(o)}</td>
       <td class="bilan-chiffre">${detail}</td>
       <td><span class="${o.atteint ? 'bilan-ok' : 'bilan-rate'}">${o.atteint ? 'Atteint' : 'Pas atteint'}</span></td></tr>`
   }
   const tenus = b.objectifs.filter(o => o.atteint).length
   return `<section class="finance-block"><h3>Les objectifs</h3>
     <p class="muted"><strong>${tenus} sur ${b.objectifs.length}</strong> tenus, soit ${b.tauxObjectifs} %.</p>
-    <table class="prospect-table"><tbody>${b.objectifs.map(ligne).join('')}</tbody></table>
+    <table class="prospect-table"><tbody>${b.objectifs.map(ligne).join('')}</tbody></table>${unattachedNote(b.objectifs, b.mesures)}
   </section>`
 }
 
@@ -4346,6 +4407,9 @@ function marketErrorMessage(error) {
     return 'La table des marchés n’est pas encore exposée dans l’API Supabase. Appliquez la migration, puis exposez « markets » dans le tableau de bord.'
   }
   if (/23505|duplicate key/i.test(text)) return 'Ce marché existe déjà.'
+  // Les objectifs sont personnels : ceux d'un collègue ne peuvent pas être
+  // comptés ici, seule la base sait qu'ils existent.
+  if (/23503|foreign key/i.test(text)) return 'Ce marché est encore visé par un objectif. Archivez-le plutôt.'
   return error?.message || 'Chargement impossible.'
 }
 

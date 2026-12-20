@@ -95,3 +95,10 @@ test('sends are kept whole by the restore and summed in an invoker view', async 
   for (const kept of ['saved_subscriptions', 'saved_commissions', 'saved_time_links', 'saved_revenue_links']) assert.match(sql, new RegExp(kept, 'i'))
   assert.match(sql, /insert into public\.message_templates/i)
 })
+
+test('objectives accept a market only where it can be measured', async () => {
+  const sql = await readFile(new URL('../migrations/202612200019_objectives_market.sql', import.meta.url), 'utf8')
+  assert.match(sql, /add column market_id uuid references public\.markets\(id\),/i)
+  assert.match(sql, /market_id is null or kind not in \('marge', 'heures', 'heures_prospection'\)/i)
+  assert.match(sql, /view public\.monthly_market_measures\s+with \(security_invoker = true\)/i)
+})

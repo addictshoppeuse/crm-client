@@ -48,3 +48,9 @@ test('a recorded send only ever changes by its reply', async () => {
   assert.match(sql, /create policy template_sends_insert_active_member[^;]*user_id = auth\.uid\(\)/i)
   assert.match(sql, /create policy template_sends_delete_admin[^;]*current_app_role\(\) = 'admin'/i)
 })
+
+test('objectives stay personal once they carry a market', async () => {
+  const sql = await readFile(new URL('../migrations/202612200019_objectives_market.sql', import.meta.url), 'utf8')
+  assert.match(sql, /create policy objectives_own_rows[^;]*using \(user_id = auth\.uid\(\) and public\.is_active_member\(organization_id\)\)/i)
+  assert.match(sql, /create policy objectives_own_rows[^;]*with check \(user_id = auth\.uid\(\) and organization_id = public\.current_organization_id\(\)/i)
+})
