@@ -40,3 +40,11 @@ test('message templates are shared content, deletable by admins only', async () 
   assert.match(sql, /create policy message_templates_delete_admin[^;]*current_app_role\(\) = 'admin'/i)
   assert.match(sql, /grant select, insert, update, delete on public\.message_templates to authenticated/i)
 })
+
+test('a recorded send only ever changes by its reply', async () => {
+  const sql = await readFile(new URL('../migrations/202612200018_template_sends.sql', import.meta.url), 'utf8')
+  assert.match(sql, /grant select, insert, delete on public\.template_sends to authenticated/i)
+  assert.match(sql, /grant update \(replied_at\) on public\.template_sends to authenticated/i)
+  assert.match(sql, /create policy template_sends_insert_active_member[^;]*user_id = auth\.uid\(\)/i)
+  assert.match(sql, /create policy template_sends_delete_admin[^;]*current_app_role\(\) = 'admin'/i)
+})

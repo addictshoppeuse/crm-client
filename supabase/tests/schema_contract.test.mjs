@@ -82,3 +82,16 @@ test('the restore still carries everything and adds the templates', async () => 
   assert.match(sql, /saved_time_links/i)
   assert.match(sql, /saved_revenue_links/i)
 })
+
+const sendsMigration = new URL('../migrations/202612200018_template_sends.sql', import.meta.url)
+
+test('sends are kept whole by the restore and summed in an invoker view', async () => {
+  const sql = await readFile(sendsMigration, 'utf8')
+  assert.match(sql, /create table public\.template_sends\b/i)
+  assert.match(sql, /alter table public\.template_sends enable row level security/i)
+  assert.match(sql, /view public\.template_performance\s+with \(security_invoker = true\)/i)
+  assert.match(sql, /into saved_sends[^;]*;\s*delete from public\.prospects/i)
+  assert.match(sql, /insert into public\.template_sends[^;]*saved_sends/i)
+  for (const kept of ['saved_subscriptions', 'saved_commissions', 'saved_time_links', 'saved_revenue_links']) assert.match(sql, new RegExp(kept, 'i'))
+  assert.match(sql, /insert into public\.message_templates/i)
+})

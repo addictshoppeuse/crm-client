@@ -737,6 +737,16 @@ body.has-expanded::after { content:""; position:fixed; inset:0; background:rgba(
 .template-title strong{overflow-wrap:anywhere}
 .template-title .priority-badge{background:#eef0f4;color:#495366}
 .template-extract{margin:8px 0 0;color:var(--muted);font-size:13px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.template-results{width:100%;border-collapse:collapse;margin:16px 0 12px;font-size:13px}
+.template-results th{text-align:left;font-size:12px;color:var(--muted);font-weight:700}
+.template-results th,.template-results td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+.template-results td:first-child{overflow-wrap:anywhere}
+@media(max-width:600px){.template-results th,.template-results td{padding:10px 5px}}
+.template-results th:nth-child(n+3),.template-results td:nth-child(n+3){text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.template-results small{display:block;color:var(--muted);margin-top:3px}
+.send-actions{margin-top:8px;align-items:center}
+.send-replied{background:#eaf3ef;color:#346654}
+.unsaved-send{flex-wrap:wrap;align-items:center}
 /* Sur téléphone, les boutons de Paramètres prennent toute la largeur : pas ici. */
 .settings-grid .template-row .settings-actions .btn{width:auto}
 .template-section summary{cursor:pointer;font-size:13px;font-weight:700;padding:8px 0}
@@ -1373,6 +1383,7 @@ const state = {
   marketScope: '',
   templates: [], templatesError: '', templatesLoadedFor: null,
   templateEditor: null, templateMarket: '',
+  templateResults: [], resultsMarket: '', resultsPeriod: 'all',
   membership: null,
   members: [],
   accessReason: '',
@@ -1884,22 +1895,30 @@ async function loadTimeline(prospectId) {
   }
   let activities = []
   let history = []
+  let sends = []
   if (state.backend === 'demo') {
     activities = state.demoActivities.filter(x => x.prospect_id === prospectId)
     history = state.demoHistory.filter(x => x.prospect_id === prospectId)
   } else {
-    const [a, h] = await Promise.all([
+    const [a, h, s] = await Promise.all([
       state.supabase.from('activities').select('*').eq('prospect_id', prospectId).order('happened_at', { ascending: false }),
       state.supabase.from('status_history').select('*').eq('prospect_id', prospectId).order('changed_at', { ascending: false }),
+      state.supabase.from('template_sends').select('id,template_id,sent_at,replied_at').eq('prospect_id', prospectId),
     ])
     activities = a.data || []
     history = h.data || []
+    sends = s.data || []
   }
   state.timeline = [
     ...activities.map(x => ({ id: `a-${x.id}`, at: x.happened_at, text: `${x.activity_type}${x.note ? ` — ${x.note}` : ''}` })),
     ...history.map(x => ({ id: `h-${x.id}`, at: x.changed_at, text: `Statut : ${statusLabel(x.from_status || 'création')} → ${statusLabel(x.to_status)}` })),
+    ...sends.map(x => ({ id: `s-${x.id}`, at: x.sent_at, title: 'Message envoyé', text: state.templates.find(t => t.id === x.template_id)?.label || 'Modèle', send: x })),
   ].sort((a, b) => new Date(b.at) - new Date(a.at))
 }
+
+/* Relit l'historique de la fiche à l'écran. Fermer la fiche complète le vidait
+   sans le recharger : le panneau derrière se croyait sans activité. */
+async function refreshTimeline() { await loadTimeline(state.editor?.id || state.selectedId) }
 
 function renderInstallCard() {
   if (state.installed) return `<p class="muted install-note">Application installée sur cet appareil.</p>`
@@ -3535,7 +3554,7 @@ function renderAppShell() {
     </header>
     <main class="page">
       <div class="page-head page-head-compact">${renderMarketScopePicker()}<div class="current-date">${esc(formatLongDateFr())}</div></div>
-      ${content}
+      ${renderUnsavedSends()}${content}
     </main>
     ${state.editor ? renderEditor() : ''}
     ${state.colorSettingsOpen ? renderColorSettings() : ''}`
@@ -3631,7 +3650,7 @@ function renderEditor() {
           </div>
           <div class="modal-footer">${creating || !can('delete') ? '' : `<button class="btn btn-danger" type="button" data-action="delete-prospect" data-id="${attr(p.id)}">Supprimer</button>`}<div class="spacer"></div><button class="btn" type="button" data-action="close-editor">Annuler</button><button class="btn btn-dark" type="submit">${creating ? 'Ajouter le prospect' : 'Enregistrer'}</button></div>
         </form>
-        ${creating ? '' : `${renderTemplatesSection(p)}<section class="timeline-section"><h3>Historique</h3><form class="activity-row" data-form="activity" data-id="${attr(p.id)}"><select class="select-input" name="activity_type"><option>Note</option><option>Email</option><option>Appel</option><option>Relance</option><option>RDV</option><option>Proposition</option></select><input class="text-input" name="note" placeholder="Ajouter une action ou une note…" required /><button class="btn btn-purple" type="submit">Ajouter</button></form><div class="timeline">${state.timeline.length ? state.timeline.map(item => `<div class="timeline-item"><div class="timeline-dot"></div><div><strong>${esc(item.text)}</strong><small>${new Date(item.at).toLocaleString('fr-FR')}</small></div></div>`).join('') : '<p style="color:var(--muted)">Aucun historique pour le moment.</p>'}</div></section>`}
+        ${creating ? '' : `${renderTemplatesSection(p)}<section class="timeline-section"><h3>Historique</h3><form class="activity-row" data-form="activity" data-id="${attr(p.id)}"><select class="select-input" name="activity_type"><option>Note</option><option>Email</option><option>Appel</option><option>Relance</option><option>RDV</option><option>Proposition</option></select><input class="text-input" name="note" placeholder="Ajouter une action ou une note…" required /><button class="btn btn-purple" type="submit">Ajouter</button></form><div class="timeline">${state.timeline.length ? state.timeline.map(item => `<div class="timeline-item"><div class="timeline-dot"></div><div><strong>${item.send ? 'Message envoyé — ' : ''}${esc(item.text)}</strong><small>${new Date(item.at).toLocaleString('fr-FR')}</small>${sendActionsMarkup(item.send, can('delete'))}</div></div>`).join('') : '<p style="color:var(--muted)">Aucun historique pour le moment.</p>'}</div></section>`}
       </div>
     </section>
   </div>`
@@ -3731,9 +3750,9 @@ app.addEventListener('click', async event => {
       state.expandedPanel = null
       render()
       if (state.view === 'settings' && state.backend === 'supabase') {
-        const before = JSON.stringify(state.templates)
-        await loadTemplates()
-        if (state.view === 'settings' && !userIsEditing() && JSON.stringify(state.templates) !== before) render()
+        const before = JSON.stringify([state.templates, state.templateResults])
+        await Promise.all([loadTemplates(), loadTemplateResults()])
+        if (state.view === 'settings' && !userIsEditing() && JSON.stringify([state.templates, state.templateResults]) !== before) render()
       }
 
     } else if (action === 'select-prospect') {
@@ -3811,11 +3830,13 @@ app.addEventListener('click', async event => {
       state.editor = null
       state.timeline = []
       render()
+      if (state.selectedId) { await refreshTimeline(); render() }
 
     } else if (action === 'modal-backdrop' && event.target === actionNode) {
       state.editor = null
       state.timeline = []
       render()
+      if (state.selectedId) { await refreshTimeline(); render() }
 
     } else if (action === 'delete-prospect') {
       await deleteProspect(actionNode.dataset.id)
@@ -4069,6 +4090,7 @@ app.addEventListener('submit', async event => {
       else await createProspect(payload)
       state.editor = null
       state.timeline = []
+      await refreshTimeline()
       render()
     } else if (formName === 'activity') {
       await addActivity(form.dataset.id, String(data.get('activity_type') || 'Note'), String(data.get('note') || ''))
@@ -4129,8 +4151,8 @@ function historyItems(id) {
     .sort((a,b)=>String(b.at).localeCompare(String(a.at)));
 }
 function renderHistory(p) {
-  const items=state.backend==='demo'?historyItems(p.id):(state.selectedId===p.id?state.timeline.map(x=>({at:x.at,title:'Activité',text:x.text})):[]);
-  return `<section class="detail-section"><h3>Historique d’activité</h3><div class="activity-history">${items.length?items.map(x=>`<article><div class="history-heading"><strong>${esc(x.title)}</strong><time>${esc(new Date(x.at).toLocaleString('fr-FR'))}</time></div><p>${esc(x.text)}</p></article>`).join(''):'<p class="muted">Aucune activité enregistrée.</p>'}</div><button type="button" class="btn" data-action="edit-prospect" data-id="${attr(p.id)}">Ajouter une activité</button></section>`;
+  const items=state.backend==='demo'?historyItems(p.id):(state.selectedId===p.id?state.timeline.map(x=>({at:x.at,title:x.title||'Activité',text:x.text,send:x.send})):[]);
+  return `<section class="detail-section"><h3>Historique d’activité</h3><div class="activity-history">${items.length?items.map(x=>`<article><div class="history-heading"><strong>${esc(x.title)}</strong><time>${esc(new Date(x.at).toLocaleString('fr-FR'))}</time></div><p>${esc(x.text)}</p>${sendActionsMarkup(x.send,can('delete'))}</article>`).join(''):'<p class="muted">Aucune activité enregistrée.</p>'}</div><button type="button" class="btn" data-action="edit-prospect" data-id="${attr(p.id)}">Ajouter une activité</button></section>`;
 }
 /* La portée de marché, à part des filtres : elle s'applique en amont, sur
    la collection que toutes les vues lisent, et non comme une ligne de
@@ -4482,6 +4504,10 @@ async function deleteMarket(id) {
     .select('id', { count: 'exact', head: true }).eq('market_id', id)
   if (modelesError) throw new Error(templateErrorMessage(modelesError))
   if (modeles) throw new Error(`Ce marché porte ${modeles} modèle${modeles > 1 ? 's' : ''} de message. Archivez-le plutôt.`)
+  const { count: envois, error: envoisError } = await state.supabase.from('template_sends')
+    .select('id', { count: 'exact', head: true }).eq('market_id', id)
+  if (envoisError) throw new Error(marketErrorMessage(envoisError))
+  if (envois) throw new Error(`Ce marché a ${envois} envoi${envois > 1 ? 's notés' : ' noté'}. Archivez-le plutôt.`)
   const { error } = await state.supabase.from('markets').delete().eq('id', id)
   if (error) throw new Error(marketErrorMessage(error))
   await loadMarkets()
@@ -4580,7 +4606,8 @@ function templateRowMarkup(template, markets, rights, isFirst, isLast) {
     rights.edit ? `<button class="btn" type="button" data-action="template-edit" data-id="${id}">Modifier</button>` : '',
     rights.edit && !t.archived ? `<button class="btn" type="button" data-action="template-move" data-id="${id}" data-delta="-1" aria-label="Monter ${attr(t.label)}"${isFirst ? ' disabled' : ''}>↑</button><button class="btn" type="button" data-action="template-move" data-id="${id}" data-delta="1" aria-label="Descendre ${attr(t.label)}"${isLast ? ' disabled' : ''}>↓</button>` : '',
     rights.edit ? `<button class="btn" type="button" data-action="template-archive" data-id="${id}" data-archived="${t.archived ? '0' : '1'}">${t.archived ? 'Réactiver' : 'Archiver'}</button>` : '',
-    rights.remove ? `<button class="btn btn-danger" type="button" data-action="template-delete" data-id="${id}">Supprimer</button>` : '',
+    // Seulement sur un modèle jamais envoyé : le supprimer effacerait ses chiffres.
+    rights.remove && !rights.sent?.has(t.id) ? `<button class="btn btn-danger" type="button" data-action="template-delete" data-id="${id}">Supprimer</button>` : '',
   ].join('')
   return `<article class="template-row${t.archived ? ' is-archived' : ''}" data-template-row="${id}"><div class="template-title"><strong>${esc(t.label)}</strong><span class="priority-badge">${esc(templateMarketLabel(t, markets))}</span>${t.channel ? `<span class="priority-badge">${esc(t.channel)}</span>` : ''}${t.archived ? '<span class="priority-badge">archivé</span>' : ''}</div><p class="template-extract">${esc(t.body)}</p><div class="settings-actions">${outils}</div></article>`
 }
@@ -4612,7 +4639,7 @@ function renderTemplatesCard() {
     templates: state.templates, markets: state.markets,
     // Un filtre sur un marché disparu retombe sur « tous », sans bruit.
     filter: state.markets.some(m => m.id === state.templateMarket) ? state.templateMarket : '',
-    editor: state.templateEditor, rights: { edit: can('edit'), remove: can('delete') },
+    editor: state.templateEditor, rights: { edit: can('edit'), remove: can('delete') && Boolean(state.templateResults), sent: new Set((state.templateResults || []).map(r => r.template_id)) },
     defaultMarket: state.templateMarket || portee, errorMessage: state.templatesError,
   })
 }
@@ -4630,14 +4657,15 @@ function templatesSectionMarkup(templates, prospect, markets, errorMessage) {
   const groupes = ordre.map(m => {
     const rows = proposes.filter(t => t.moment === m.id)
     if (!rows.length && m.id !== moment) return ''
-    return `<details class="template-moment"${m.id === moment ? ' open' : ''}><summary>${m.label} <span class="muted">(${rows.length})</span></summary>${rows.map(t => `<article class="template-pick"><div class="template-title"><strong>${esc(t.label)}</strong>${t.channel ? `<span class="priority-badge">${esc(t.channel)}</span>` : ''}</div><div class="quick-actions"><button class="btn btn-dark" type="button" data-action="template-copy" data-id="${attr(t.id)}">Copier le message</button>${t.subject ? `<button class="btn" type="button" data-action="template-copy" data-part="subject" data-id="${attr(t.id)}">Copier l’objet</button>` : ''}</div><details class="template-text"><summary>Voir le texte</summary>${t.subject ? `<p><strong>Objet :</strong> ${esc(t.subject)}</p>` : ''}<p>${esc(t.body)}</p></details></article>`).join('') || '<p class="muted">Aucun modèle pour cette étape.</p>'}</details>`
+    return `<details class="template-moment"${m.id === moment ? ' open' : ''}><summary>${m.label} <span class="muted">(${rows.length})</span></summary>${rows.map(t => `<article class="template-pick"><div class="template-title"><strong>${esc(t.label)}</strong>${t.channel ? `<span class="priority-badge">${esc(t.channel)}</span>` : ''}</div><div class="quick-actions"><button class="btn btn-dark" type="button" data-action="template-send" data-id="${attr(t.id)}" data-prospect="${attr(prospect.id)}">Copier et noter l’envoi</button><button class="btn" type="button" data-action="template-copy" data-id="${attr(t.id)}">Copier seulement</button>${t.subject ? `<button class="btn" type="button" data-action="template-copy" data-part="subject" data-id="${attr(t.id)}">Copier l’objet</button>` : ''}</div><details class="template-text"><summary>Voir le texte</summary>${t.subject ? `<p><strong>Objet :</strong> ${esc(t.subject)}</p>` : ''}<p>${esc(t.body)}</p></details></article>`).join('') || '<p class="muted">Aucun modèle pour cette étape.</p>'}</details>`
   }).join('')
   return `<section class="detail-section template-section">${titre}${invite}${groupes}</section>`
 }
 
 function renderTemplatesSection(prospect) {
   if (state.backend !== 'supabase' || !prospect) return ''
-  return templatesSectionMarkup(state.templates, prospect, state.markets, state.templatesError)
+  return unsavedSendsMarkup(unsavedSends().filter(s => s.prospect_id === prospect.id))
+    + templatesSectionMarkup(state.templates, prospect, state.markets, state.templatesError)
 }
 
 /* Presse-papier : à appeler directement dans le clic, sans aucun « await »
@@ -4709,9 +4737,148 @@ async function archiveTemplate(id, archived) {
 
 async function deleteTemplate(id) {
   requirePermission('delete')
+  const { count, error: countError } = await state.supabase.from('template_sends')
+    .select('id', { count: 'exact', head: true }).eq('template_id', id)
+  if (countError) throw new Error(templateErrorMessage(countError))
+  if (count) { await loadTemplateResults(); throw new Error(`Ce modèle a ${count} envoi${count > 1 ? 's notés' : ' noté'}. Archivez-le plutôt, ses chiffres seront gardés.`) }
   const { error } = await state.supabase.from('message_templates').delete().eq('id', id)
   if (error) throw new Error(templateErrorMessage(error))
   await loadTemplates()
+}
+
+/* La mesure : un envoi noté par ligne, et la réponse posée sur cette ligne
+   précise, jamais devinée par rapprochement de dates. */
+const SENDS_KEY = 'dovozo-envois-non-notes'
+
+/* Un envoi copié mais refusé par la base attend ici, rechargement compris,
+   jusqu’à « Réessayer » ou « Ignorer » : une mesure manquante doit se voir. */
+function unsavedSends() {
+  const list = readLocal(SENDS_KEY, [])
+  return Array.isArray(list) ? list.filter(s => s?.user_id === state.session?.user?.id) : []
+}
+function setUnsavedSend(send, keep) {
+  const list = readLocal(SENDS_KEY, [])
+  const others = (Array.isArray(list) ? list : []).filter(s => s?.id !== send.id)
+  try { localStorage.setItem(SENDS_KEY, JSON.stringify(keep ? [...others, send] : others)) } catch {}
+}
+
+/* L’identifiant vient du navigateur : si la première écriture était passée
+   sans que la réponse revienne, réessayer ne compte pas l’envoi deux fois. */
+async function recordSend(send) {
+  const { id, template_id, prospect_id, market_id, sent_at } = send
+  let error
+  try { ({ error } = await state.supabase.from('template_sends').insert({ id, template_id, prospect_id, market_id, sent_at })) }
+  catch (failure) { error = failure }
+  const saved = !error || error.code === '23505'
+  if (!saved) console.error(error)
+  setUnsavedSend(send, !saved)
+  return saved
+}
+
+async function copyAndRecord(templateId, prospectId) {
+  const t = state.templates.find(x => x.id === templateId), p = state.prospects.find(x => x.id === prospectId)
+  if (!t || !p) return
+  // Le texte d’abord, dans le clic même : un envoi compté sans texte copié
+  // serait un chiffre faux, l’inverse ne fait que manquer une mesure.
+  await copyText(t.body)
+  const saved = await recordSend({
+    id: makeId(), template_id: t.id, prospect_id: p.id, market_id: p.market_id || null,
+    sent_at: new Date().toISOString(), user_id: state.session.user.id, label: t.label, company: p.company,
+  })
+  await refreshTimeline()
+  render()
+  if (saved) toast('Message copié, envoi noté.')
+  else toast('Message copié, mais l’envoi n’a pas été enregistré.', true)
+}
+
+async function retrySend(id) {
+  const send = unsavedSends().find(s => s.id === id)
+  if (!send) return
+  const saved = await recordSend(send)
+  if (saved) await refreshTimeline()
+  render()
+  if (saved) toast('Envoi noté.'); else toast('L’envoi n’a toujours pas pu être enregistré.', true)
+}
+
+async function setReply(id, replied) {
+  requirePermission('edit')
+  const { data, error } = await state.supabase.from('template_sends')
+    .update({ replied_at: replied ? new Date().toISOString() : null }).eq('id', id).select('id')
+  if (error) throw new Error('La réponse n’a pas pu être enregistrée.')
+  if (!data?.length) throw new Error('Cet envoi n’existe plus.')
+  await refreshTimeline()
+}
+
+async function removeSend(id) {
+  requirePermission('delete')
+  const { error } = await state.supabase.from('template_sends').delete().eq('id', id)
+  if (error) throw new Error('L’envoi n’a pas pu être retiré.')
+  await refreshTimeline()
+}
+
+function unsavedSendsMarkup(sends) {
+  return sends.map(s => `<div class="panel catchup-bar unsaved-send" role="alert"><div class="catchup-copy"><strong>Envoi non enregistré</strong><p class="muted">« ${esc(s.label)} » pour ${esc(s.company)} : le message a été copié, mais il n’est pas compté.</p></div><div class="quick-actions"><button class="btn btn-dark" type="button" data-action="send-retry" data-id="${attr(s.id)}">Réessayer</button><button class="btn" type="button" data-action="send-ignore" data-id="${attr(s.id)}">Ignorer</button></div></div>`).join('')
+}
+/* L’avertissement vit sur la fiche concernée si elle est ouverte, sinon en
+   haut de l’écran : jamais aux deux endroits, jamais nulle part. */
+function shownProspectId() { return state.editor?.id || (state.view === 'dashboard' ? getSelected()?.id : '') || '' }
+function renderUnsavedSends() {
+  return state.backend === 'supabase' ? unsavedSendsMarkup(unsavedSends().filter(s => s.prospect_id !== shownProspectId())) : ''
+}
+
+/* Les boutons d’un envoi dans l’historique de la fiche. */
+function sendActionsMarkup(send, canRemove) {
+  if (!send) return ''
+  const id = attr(send.id)
+  const reponse = send.replied_at
+    ? `<span class="priority-badge send-replied">Réponse reçue le ${esc(new Date(send.replied_at).toLocaleDateString('fr-FR'))}</span><button class="btn" type="button" data-action="send-reply" data-replied="0" data-id="${id}">Annuler la réponse</button>`
+    : `<button class="btn" type="button" data-action="send-reply" data-replied="1" data-id="${id}">Réponse reçue</button>`
+  return `<div class="quick-actions send-actions">${reponse}${canRemove ? `<button class="btn" type="button" data-action="send-remove" data-id="${id}">Retirer l’envoi</button>` : ''}</div>`
+}
+
+async function loadTemplateResults() {
+  if (state.backend !== 'supabase' || !state.supabase || !state.membership) return
+  const { data, error } = await state.supabase.from('template_performance').select('template_id,market_id,period_month,sent_count,reply_count')
+  // null = chiffres inconnus, à ne pas confondre avec zéro envoi.
+  state.templateResults = error ? null : data || []
+}
+
+/* Ce que compte chaque modèle, dans l’ordre de la bibliothèque et jamais
+   trié par résultat : à dix envois, l’écart entre deux modèles est du hasard.
+   marché : '' = tous, 'none' = fiches sans marché. Un modèle archivé ou d’un
+   autre marché reste listé s’il a des envois, sinon ses chiffres se perdent. */
+function templateResultRows(templates, results, market, since) {
+  const lignes = results.filter(r => (!since || r.period_month >= since) && (!market || (market === 'none' ? !r.market_id : r.market_id === market)))
+  return TEMPLATE_MOMENTS.flatMap(m => templatesShown(templates, m.id, '').map(template => {
+    const own = lignes.filter(r => r.template_id === template.id)
+    const somme = key => own.reduce((total, r) => total + Number(r[key] || 0), 0)
+    return { template, moment: m.label, sent: somme('sent_count'), replied: somme('reply_count') }
+  })).filter(x => x.sent || (!x.template.archived && (!market || !x.template.market_id || x.template.market_id === market)))
+}
+
+const RESULT_PERIODS = [['month', 'Ce mois-ci'], ['quarter', 'Trois derniers mois'], ['all', 'Depuis le début']]
+function resultsSince(period, today) {
+  if (period === 'all') return ''
+  const [year, month] = today.split('-').map(Number)
+  const start = new Date(year, month - (period === 'quarter' ? 3 : 1), 1)
+  return isoLocal(start)
+}
+
+function templateResultsMarkup({ templates, results, markets, market, period, today }) {
+  const tete = '<h2>Résultats des modèles</h2>'
+  if (!results) return `<section class="panel settings-card data-settings" data-results-card>${tete}<p class="muted">Les résultats n’ont pas pu être chargés. Rouvrez les Paramètres pour réessayer.</p></section>`
+  const rows = templateResultRows(templates, results, market, resultsSince(period, today))
+  const filtres = `<div class="template-tools">${markets.length ? `<label class="field template-filter"><span>Marché des prospects</span><select class="select-input" data-results-market><option value=""${selected('', market)}>Tous les marchés</option>${markets.map(m => `<option value="${attr(m.id)}"${selected(m.id, market)}>${esc(m.label)}${m.archived ? ' (archivé)' : ''}</option>`).join('')}<option value="none"${selected('none', market)}>Sans marché</option></select></label>` : ''}<label class="field template-filter"><span>Envoyés</span><select class="select-input" data-results-period>${RESULT_PERIODS.map(([v, l]) => `<option value="${v}"${selected(v, period)}>${l}</option>`).join('')}</select></label></div>`
+  const tableau = rows.length
+    ? `<table class="template-results"><thead><tr><th>Modèle</th><th>Canal</th><th>Envoyés</th><th>Réponses</th></tr></thead><tbody>${rows.map(x => `<tr><td><strong>${esc(x.template.label)}</strong><small>${esc(x.moment)} · ${esc(templateMarketLabel(x.template, markets))}${x.template.archived ? ' · archivé' : ''}</small></td><td>${esc(x.template.channel || '—')}</td><td>${x.sent}</td><td>${x.replied}</td></tr>`).join('')}</tbody></table><p class="muted">Les modèles sont dans l’ordre de votre bibliothèque, pas classés. Sur quelques dizaines d’envois, un écart entre deux modèles relève surtout du hasard.</p>`
+    : '<p class="muted">Aucun modèle à mesurer ici pour le moment.</p>'
+  return `<section class="panel settings-card data-settings" data-results-card>${tete}<p class="muted">Les messages notés avec « Copier et noter l’envoi », et les réponses marquées sur les fiches. Un refus compte comme une réponse.</p>${filtres}${tableau}</section>`
+}
+
+function renderTemplateResults() {
+  if (state.backend !== 'supabase' || state.templatesError) return ''
+  const market = state.resultsMarket === 'none' || state.markets.some(m => m.id === state.resultsMarket) ? state.resultsMarket : ''
+  return templateResultsMarkup({ templates: state.templates, results: state.templateResults, markets: state.markets, market, period: state.resultsPeriod, today: todayIso() })
 }
 
 function renderMembersCard() {
@@ -4728,7 +4895,7 @@ function renderSettings() {
     ? '<label class="btn">Importer une sauvegarde<input type="file" accept=".json,application/json" data-import hidden /></label><button class="btn" data-action="restore-previous">Annuler la dernière restauration</button><button class="btn btn-danger" data-action="clear-data">Effacer les données locales</button>' : remoteRestore
   return `<div class="settings-grid"><section class="panel settings-card"><h2>Apparence</h2><p class="muted">Thème personnel, couleurs de l’interface et codes HEX.</p><button class="btn btn-dark" data-action="open-colors">Personnaliser l’apparence</button>${renderInstallCard()}<h3>Colonnes du pipeline</h3><p class="muted">Afficher, masquer et déplacer les colonnes.</p>${PIPELINE_PREFS.order.map((s,i)=>`<div class="pipeline-setting"><label><input type="checkbox" data-column="${attr(s)}"${checked(!PIPELINE_PREFS.hidden.includes(s))}/> ${esc(statusLabel(s))}</label><button class="btn" data-action="column-move" data-status="${attr(s)}" data-delta="-1"${i===0?' disabled':''}>←</button><button class="btn" data-action="column-move" data-status="${attr(s)}" data-delta="1"${i===PIPELINE_PREFS.order.length-1?' disabled':''}>→</button></div>`).join('')}</section>
   <section class="panel settings-card"><h2>Statuts</h2><p class="muted">Les libellés partagés restent liés aux étapes métier.</p>${sharedSettings}</section>
-  <section class="panel settings-card data-settings"><h2>Données et sauvegardes</h2><p>${state.prospects.length} prospects.</p><p class="muted">L’export contient les prospects, leur historique, les marchés et les modèles de message. La restauration remplace toutes les données partagées dans une seule opération et conserve d’abord une copie locale.</p><div class="settings-actions"><button class="btn btn-dark" data-action="export-json">Exporter JSON</button>${localTools}</div><p class="muted">Conservez les fichiers JSON dans un endroit privé, en dehors de GitHub.</p></section>${renderMarketsCard()}${renderTemplatesCard()}${renderDigestCard()}${renderCalendarFeedCard()}${renderMembersCard()}</div>`
+  <section class="panel settings-card data-settings"><h2>Données et sauvegardes</h2><p>${state.prospects.length} prospects.</p><p class="muted">L’export contient les prospects, leur historique, les marchés et les modèles de message. La restauration remplace toutes les données partagées dans une seule opération et conserve d’abord une copie locale.</p><div class="settings-actions"><button class="btn btn-dark" data-action="export-json">Exporter JSON</button>${localTools}</div><p class="muted">Conservez les fichiers JSON dans un endroit privé, en dehors de GitHub.</p></section>${renderMarketsCard()}${renderTemplatesCard()}${renderTemplateResults()}${renderDigestCard()}${renderCalendarFeedCard()}${renderMembersCard()}</div>`
 }
 
 app.addEventListener('input',event=>{
@@ -4748,6 +4915,8 @@ app.addEventListener('change',async event=>{
    catch(error) { console.error(error);render();return toast('La portée n’a pas pu être enregistrée.',true); }
    render();
   }
+  else if(input.hasAttribute('data-results-market')) {state.resultsMarket=input.value;render();}
+  else if(input.hasAttribute('data-results-period')) {state.resultsPeriod=input.value;render();}
   else if(input.hasAttribute('data-template-market')) {state.templateMarket=input.value;render();}
   else if(input.dataset.change==='quick-status') {await updateProspect(input.dataset.id,{status:input.value});await loadTimeline(input.dataset.id);render();}
   else if(input.dataset.advanced) {state[input.dataset.advanced]=input.value;render();}
@@ -4791,6 +4960,18 @@ app.addEventListener('click',async event=>{
   else if(a==='market-archive'){await archiveMarket(node.dataset.id,node.dataset.archived==='1');render();toast(node.dataset.archived==='1'?'Marché archivé.':'Marché réactivé.');}
   else if(a==='market-delete'){if(confirm('Supprimer ce marché ?')){await deleteMarket(node.dataset.id);render();toast('Marché supprimé.');}}
   else if(a==='template-copy'){const t=state.templates.find(x=>x.id===node.dataset.id);if(!t)return;const objet=node.dataset.part==='subject';await copyText(objet?t.subject:t.body);toast(objet?'Objet copié.':'Message copié.');}
+  else if(['template-send','send-retry','send-reply','send-remove'].includes(a)) {
+    // Bloqué le temps de l'écriture : un double clic ne compte pas deux envois.
+    if(node.disabled||(a==='send-remove'&&!confirm('Retirer cet envoi ? Il ne sera plus compté.')))return;
+    node.disabled=true;
+    try {
+      if(a==='template-send')await copyAndRecord(node.dataset.id,node.dataset.prospect);
+      else if(a==='send-retry')await retrySend(node.dataset.id);
+      else if(a==='send-reply'){const oui=node.dataset.replied==='1';await setReply(node.dataset.id,oui);render();toast(oui?'Réponse notée.':'Réponse annulée.');}
+      else {await removeSend(node.dataset.id);render();toast('Envoi retiré.');}
+    } finally { node.disabled=false; }
+  }
+  else if(a==='send-ignore'){setUnsavedSend({id:node.dataset.id},false);render();}
   else if(a==='template-new'){state.templateEditor={id:''};render();app.querySelector('.template-form [name="label"]')?.focus();}
   else if(a==='template-edit'){state.templateEditor={id:node.dataset.id};render();app.querySelector('.template-form [name="body"]')?.focus();}
   else if(a==='template-cancel'){const id=state.templateEditor?.id||'';state.templateEditor=null;clearDraft('message-template',id);render();}
