@@ -53,3 +53,32 @@ test('the restore accepts both backup formats and carries the market', async () 
   assert.match(sql, /saved_subscriptions/i)
   assert.match(sql, /saved_commissions/i)
 })
+
+const templatesMigration = new URL('../migrations/202612200017_message_templates.sql', import.meta.url)
+
+test('message templates are a tenant table with a closed set of moments', async () => {
+  const sql = await readFile(templatesMigration, 'utf8')
+  assert.match(sql, /create table public\.message_templates\b/i)
+  assert.match(sql, /alter table public\.message_templates enable row level security/i)
+  assert.match(sql, /moment in \('prise_de_contact', 'relance', 'proposition'\)/i)
+  assert.match(sql, /create trigger message_templates_identity/i)
+  assert.match(sql, /create trigger message_templates_touch/i)
+  assert.match(sql, /create trigger message_templates_audit/i)
+})
+
+test('deleting a market never turns its templates into global ones', async () => {
+  const sql = await readFile(templatesMigration, 'utf8')
+  assert.match(sql, /market_id uuid references public\.markets\(id\),/i)
+})
+
+test('the restore still carries everything and adds the templates', async () => {
+  const sql = await readFile(templatesMigration, 'utf8')
+  assert.match(sql, /not in \(1, 2\)/i)
+  assert.match(sql, /insert into public\.markets/i)
+  assert.match(sql, /insert into public\.message_templates/i)
+  assert.match(sql, /insert into public\.prospects\([^;]*market_id[^;]*\) values/i)
+  assert.match(sql, /saved_subscriptions/i)
+  assert.match(sql, /saved_commissions/i)
+  assert.match(sql, /saved_time_links/i)
+  assert.match(sql, /saved_revenue_links/i)
+})

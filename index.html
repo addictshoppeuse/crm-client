@@ -726,6 +726,23 @@ body.has-expanded::after { content:""; position:fixed; inset:0; background:rgba(
 .page-head-compact .current-date{margin-left:auto;padding-top:0}
 .market-scope{width:auto;max-width:220px;min-width:150px}
 @media(max-width:600px){.market-scope{max-width:100%;min-width:0}}
+/* Modèles de message : panneau de Paramètres et section de la fiche. */
+.template-tools{display:flex;gap:12px;align-items:end;flex-wrap:wrap}
+.template-filter{min-width:220px}
+.template-form{width:100%;padding:16px;border:1px solid var(--line);border-radius:12px;margin:8px 0}
+.template-form .textarea-input{min-height:180px}
+.template-row{border-bottom:1px solid var(--line);padding:12px 0}
+.template-row.is-archived{opacity:.65}
+.template-title{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.template-title strong{overflow-wrap:anywhere}
+.template-title .priority-badge{background:#eef0f4;color:#495366}
+.template-extract{margin:8px 0 0;color:var(--muted);font-size:13px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+/* Sur téléphone, les boutons de Paramètres prennent toute la largeur : pas ici. */
+.settings-grid .template-row .settings-actions .btn{width:auto}
+.template-section summary{cursor:pointer;font-size:13px;font-weight:700;padding:8px 0}
+.template-pick{border-left:2px solid var(--line);padding:2px 0 4px 12px;margin:6px 0 12px;display:grid;gap:8px}
+.template-text summary{font-weight:500;font-size:12px;color:var(--muted);padding:2px 0}
+.template-text p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.6}
 
 .top-icon-btn {
   width: 42px;
@@ -1354,6 +1371,8 @@ const state = {
   profiles: [],
   markets: [], marketsError: '', marketsLoaded: false,
   marketScope: '',
+  templates: [], templatesError: '', templatesLoadedFor: null,
+  templateEditor: null, templateMarket: '',
   membership: null,
   members: [],
   accessReason: '',
@@ -1466,7 +1485,9 @@ function statusOptions(current) {
 }
 
 function profileOptions(current) {
-  const options = ['<option value="">Non attribué</option>']
+  // « selected » explicite : sans lui, fieldIsDirty() croit le champ modifié sur
+  // toute fiche sans responsable, ce qui bloquait la synchronisation.
+  const options = [`<option value=""${selected('', current || '')}>Non attribué</option>`]
   for (const profile of state.profiles) {
     options.push(`<option value="${attr(profile.id)}"${selected(profile.id, current || '')}>${esc(profile.full_name || profile.email || 'Utilisateur')}</option>`)
   }
@@ -1617,6 +1638,7 @@ async function loadRemote(resubscribe = true) {
     // Les marches en parallele. loadMarkets() garde sa propre erreur : si la
     // table n'est pas encore exposee, l'ecran s'ouvre quand meme.
     loadMarkets(),
+    ensureTemplates(),
   ])
   if (result.error) throw result.error
   if (settings.error) throw settings.error
@@ -1656,7 +1678,7 @@ function restoreDirtyFields(saved) {
 // Brouillons : la saisie non enregistrée est copiée en local pendant la frappe et remise en place
 // après un rechargement de page (navigation vers un autre site, fermeture accidentelle…).
 const DRAFT_KEY = 'dovozo-drafts'
-const DRAFT_FORMS = new Set(['quick-save', 'editor', 'activity'])
+const DRAFT_FORMS = new Set(['quick-save', 'editor', 'activity', 'message-template'])
 function readDrafts() { try { return JSON.parse(localStorage.getItem(DRAFT_KEY) || '{}') } catch { return {} } }
 function draftId(form) { return `${form.dataset.form}|${form.dataset.id || ''}` }
 function saveDraftsFromDom() {
@@ -1773,7 +1795,7 @@ async function restoreRemoteBackup(backup) {
   downloadJson(await snapshotRemote(), `dovozo-avant-restauration-${todayIso()}.json`)
   const { data, error } = await state.supabase.rpc('restore_organization_backup', { payload: backup })
   if (error) throw error
-  await loadRemote(false); return data
+  await loadRemote(false); await loadTemplates(); return data
 }
 
 async function updateProspect(id, payload, { silent = false } = {}) {
@@ -2043,7 +2065,7 @@ function renderDetailPanel(p=getSelected()) {
  <div class="two-col"><label class="field"><span>Relance</span><input class="text-input" type="date" name="reminder_date" id="quick-reminder-date" value="${attr(nextReminderDate(p)||'')}"/></label><label class="field"><span>Appel / rendez-vous</span><input class="text-input" type="date" name="next_meeting" value="${attr(p.next_meeting||'')}"/></label></div>
  <div class="quick-actions"><button class="btn" type="button" data-action="plan-reminder">Relance dans Google Agenda</button><button class="btn" type="button" data-action="meeting-calendar">RDV dans Google Agenda</button></div>
  <label class="field"><span>Responsable</span><select class="select-input" name="owner_id">${profileOptions(p.owner_id)}</select></label><div class="two-col"><label class="field"><span>Concurrent</span><input class="text-input" name="competitor" value="${attr(p.competitor||'')}"/></label><label class="field"><span>Fin de contrat</span><input type="date" class="text-input" name="contract_end" value="${attr(p.contract_end||'')}"/></label></div>
- <label class="field"><span>Notes</span><textarea class="textarea-input" name="notes">${esc(p.notes||'')}</textarea></label><div class="detail-actions"><button class="btn btn-dark" type="submit">Enregistrer</button><button class="btn" type="button" data-action="edit-prospect" data-id="${attr(p.id)}">Fiche complète</button></div></form>${renderHistory(p)}</aside>`;
+ <label class="field"><span>Notes</span><textarea class="textarea-input" name="notes">${esc(p.notes||'')}</textarea></label><div class="detail-actions"><button class="btn btn-dark" type="submit">Enregistrer</button><button class="btn" type="button" data-action="edit-prospect" data-id="${attr(p.id)}">Fiche complète</button></div></form>${renderTemplatesSection(p)}${renderHistory(p)}</aside>`;
 }
 
 function renderDashboard() {
@@ -3609,7 +3631,7 @@ function renderEditor() {
           </div>
           <div class="modal-footer">${creating || !can('delete') ? '' : `<button class="btn btn-danger" type="button" data-action="delete-prospect" data-id="${attr(p.id)}">Supprimer</button>`}<div class="spacer"></div><button class="btn" type="button" data-action="close-editor">Annuler</button><button class="btn btn-dark" type="submit">${creating ? 'Ajouter le prospect' : 'Enregistrer'}</button></div>
         </form>
-        ${creating ? '' : `<section class="timeline-section"><h3>Historique</h3><form class="activity-row" data-form="activity" data-id="${attr(p.id)}"><select class="select-input" name="activity_type"><option>Note</option><option>Email</option><option>Appel</option><option>Relance</option><option>RDV</option><option>Proposition</option></select><input class="text-input" name="note" placeholder="Ajouter une action ou une note…" required /><button class="btn btn-purple" type="submit">Ajouter</button></form><div class="timeline">${state.timeline.length ? state.timeline.map(item => `<div class="timeline-item"><div class="timeline-dot"></div><div><strong>${esc(item.text)}</strong><small>${new Date(item.at).toLocaleString('fr-FR')}</small></div></div>`).join('') : '<p style="color:var(--muted)">Aucun historique pour le moment.</p>'}</div></section>`}
+        ${creating ? '' : `${renderTemplatesSection(p)}<section class="timeline-section"><h3>Historique</h3><form class="activity-row" data-form="activity" data-id="${attr(p.id)}"><select class="select-input" name="activity_type"><option>Note</option><option>Email</option><option>Appel</option><option>Relance</option><option>RDV</option><option>Proposition</option></select><input class="text-input" name="note" placeholder="Ajouter une action ou une note…" required /><button class="btn btn-purple" type="submit">Ajouter</button></form><div class="timeline">${state.timeline.length ? state.timeline.map(item => `<div class="timeline-item"><div class="timeline-dot"></div><div><strong>${esc(item.text)}</strong><small>${new Date(item.at).toLocaleString('fr-FR')}</small></div></div>`).join('') : '<p style="color:var(--muted)">Aucun historique pour le moment.</p>'}</div></section>`}
       </div>
     </section>
   </div>`
@@ -3708,6 +3730,11 @@ app.addEventListener('click', async event => {
       state.detailOpen = false
       state.expandedPanel = null
       render()
+      if (state.view === 'settings' && state.backend === 'supabase') {
+        const before = JSON.stringify(state.templates)
+        await loadTemplates()
+        if (state.view === 'settings' && !userIsEditing() && JSON.stringify(state.templates) !== before) render()
+      }
 
     } else if (action === 'select-prospect') {
       if (event.target.closest('[data-action="edit-prospect"]')) return
@@ -4049,6 +4076,12 @@ app.addEventListener('submit', async event => {
     } else if (formName === 'invite-member') {
       await inviteMember(String(data.get('invite_email') || ''), String(data.get('invite_display_name') || ''))
       render(); toast('Invitation envoyée.')
+    } else if (formName === 'message-template') {
+      // Ici et non dans un écouteur à part : le bouton reste bloqué et le
+      // brouillon conservé jusqu'à la fin de l'enregistrement.
+      await saveTemplate(form.dataset.id, data)
+      state.templateEditor = null
+      render(); toast(form.dataset.id ? 'Modèle enregistré.' : 'Modèle ajouté.')
     }
     if (DRAFT_FORMS.has(formName)) clearDraft(formName, form.dataset.id || '')
   } catch (error) {
@@ -4147,14 +4180,15 @@ function snapshot() {
  return {format:'dovozo-clients',version:2,exportedAt:new Date().toISOString(),prospects:state.prospects,activities:state.demoActivities,statusHistory:state.demoHistory,preferences:{theme:APP_THEME,statusColors:Object.fromEntries(STATUSES.map(s=>[s,STATUS_META[s].bg])),statusLabels:STATUS_LABELS,pipeline:PIPELINE_PREFS}};
 }
 async function snapshotRemote() {
- const [prospects,activities,history,markets]=await Promise.all([
+ const [prospects,activities,history,markets,templates]=await Promise.all([
   state.supabase.from('prospects').select('*').eq('organization_id',state.membership.organization_id).order('source_order'),
   state.supabase.from('activities').select('*').eq('organization_id',state.membership.organization_id),
   state.supabase.from('status_history').select('*').eq('organization_id',state.membership.organization_id),
   state.supabase.from('markets').select('*').eq('organization_id',state.membership.organization_id).order('position'),
+  state.supabase.from('message_templates').select('*').eq('organization_id',state.membership.organization_id).order('position'),
  ]);
- if(prospects.error||activities.error||history.error||markets.error)throw new Error('Export des données partagées impossible.');
- return {...snapshot(),prospects:prospects.data||[],activities:activities.data||[],statusHistory:history.data||[],markets:markets.data||[]};
+ if(prospects.error||activities.error||history.error||markets.error||templates.error)throw new Error('Export des données partagées impossible.');
+ return {...snapshot(),prospects:prospects.data||[],activities:activities.data||[],statusHistory:history.data||[],markets:markets.data||[],templates:templates.data||[]};
 }
 function validateBackup(input) {
  // Les deux formats se lisent : une sauvegarde faite avant les marches
@@ -4443,6 +4477,11 @@ async function deleteMarket(id) {
     .select('id', { count: 'exact', head: true }).eq('market_id', id)
   if (countError) throw new Error(marketErrorMessage(countError))
   if (count) throw new Error(marketDeleteBlockMessage(count))
+  // Les modèles aussi, archivés compris : la base refuserait, sans l’expliquer.
+  const { count: modeles, error: modelesError } = await state.supabase.from('message_templates')
+    .select('id', { count: 'exact', head: true }).eq('market_id', id)
+  if (modelesError) throw new Error(templateErrorMessage(modelesError))
+  if (modeles) throw new Error(`Ce marché porte ${modeles} modèle${modeles > 1 ? 's' : ''} de message. Archivez-le plutôt.`)
   const { error } = await state.supabase.from('markets').delete().eq('id', id)
   if (error) throw new Error(marketErrorMessage(error))
   await loadMarkets()
@@ -4463,6 +4502,218 @@ app.addEventListener('submit', async event => {
     toast(error.message, true)
   }
 })
+/* Les modèles de message : l’argumentaire de chaque marché, rangé par moment
+   de la prospection. Contenu partagé : tout membre actif écrit, seul
+   l’administrateur supprime. Comme pour les marchés, le rendu et les choix
+   sont des fonctions pures, vérifiables sans session. */
+const TEMPLATE_MOMENTS = [
+  { id: 'prise_de_contact', label: 'Prise de contact' },
+  { id: 'relance', label: 'Relance' },
+  { id: 'proposition', label: 'Proposition' },
+]
+const TEMPLATE_CHANNELS = ['LinkedIn', 'Mail', 'Téléphone', 'WhatsApp', 'Instagram']
+
+/* Le moment proposé d’abord sur une fiche. Gagné et Perdu n’en ont pas. */
+function momentForStatus(status) {
+  if (['Identifié', 'À recontacter'].includes(status)) return 'prise_de_contact'
+  if (['Contacté', 'Relancé'].includes(status)) return 'relance'
+  if (['Call prévu', 'Proposition'].includes(status)) return 'proposition'
+  return ''
+}
+
+/* Les modèles du marché de la fiche, plus ceux qui valent partout. Sans
+   marché sur la fiche, seulement ces derniers : on ne devine pas. */
+function templatesForProspect(templates, prospect) {
+  return templates.filter(t => !t.archived && (!t.market_id || t.market_id === prospect.market_id))
+}
+
+function templateErrorMessage(error) {
+  const text = `${error?.code || ''} ${error?.message || ''}`
+  if (/PGRST205|Could not find the table|does not exist/i.test(text)) {
+    return 'La table des modèles n’est pas encore exposée dans l’API Supabase. Appliquez la migration « message_templates ».'
+  }
+  return error?.message || 'Chargement des modèles impossible.'
+}
+
+async function loadTemplates() {
+  if (state.backend !== 'supabase' || !state.supabase || !state.membership) return
+  const org = state.membership.organization_id
+  const { data, error } = await state.supabase.from('message_templates').select('*')
+    .order('position', { ascending: true }).order('label', { ascending: true })
+  if (error) { state.templatesError = templateErrorMessage(error); return }
+  state.templatesError = ''
+  state.templates = data || []
+  state.templatesLoadedFor = org
+}
+
+/* Appelé par le sondage de 5 s : les textes ne repassent pas à chaque fois,
+   une fois chargés ils ne sont relus qu’à l’ouverture de Paramètres. */
+async function ensureTemplates() {
+  if (state.templatesLoadedFor !== state.membership?.organization_id) await loadTemplates()
+}
+
+function templateMarketLabel(template, markets) {
+  if (!template.market_id) return 'Tous marchés'
+  const found = markets.find(m => m.id === template.market_id)
+  return found ? `${found.label}${found.archived ? ' (archivé)' : ''}` : 'Marché non chargé'
+}
+
+function templateFormMarkup(template, markets, defaultMarket) {
+  const t = template || { id: '', label: '', moment: 'prise_de_contact', channel: '', subject: '', body: '', market_id: defaultMarket || '' }
+  const choix = markets.filter(m => !m.archived || m.id === t.market_id)
+  // Un marché absent de la liste reste choisi, sinon enregistrer l’effacerait.
+  const inconnu = t.market_id && !choix.some(m => m.id === t.market_id)
+  return `<form class="form-grid template-form" data-form="message-template" data-id="${attr(t.id)}">
+    <label class="field span-2"><span>Nom du modèle</span><input class="text-input" name="label" maxlength="80" value="${attr(t.label)}" placeholder="Ex. Premier message, version courte" required /></label>
+    <label class="field"><span>Marché</span><select class="select-input" name="market_id"><option value=""${selected('', t.market_id || '')}>Tous marchés</option>${choix.map(m => `<option value="${attr(m.id)}"${selected(m.id, t.market_id)}>${esc(m.label)}${m.archived ? ' (archivé)' : ''}</option>`).join('')}${inconnu ? `<option value="${attr(t.market_id)}" selected>Marché non chargé</option>` : ''}</select></label>
+    <label class="field"><span>Moment</span><select class="select-input" name="moment">${TEMPLATE_MOMENTS.map(m => `<option value="${m.id}"${selected(m.id, t.moment)}>${m.label}</option>`).join('')}</select></label>
+    <label class="field"><span>Canal</span><input class="text-input" name="channel" maxlength="40" list="template-channels" value="${attr(t.channel)}" placeholder="LinkedIn, Mail…" /></label><datalist id="template-channels">${TEMPLATE_CHANNELS.map(c => `<option value="${c}"></option>`).join('')}</datalist>
+    <label class="field"><span>Objet (pour un mail)</span><input class="text-input" name="subject" maxlength="200" value="${attr(t.subject)}" /></label>
+    <label class="field span-2"><span>Texte du message</span><textarea class="textarea-input" name="body" rows="9" maxlength="10000" required>\n${esc(t.body)}</textarea></label>
+    <div class="span-2 settings-actions"><button class="btn btn-dark" type="submit">${t.id ? 'Enregistrer' : 'Ajouter le modèle'}</button><button class="btn" type="button" data-action="template-cancel">Annuler</button></div>
+  </form>`
+}
+
+function templateRowMarkup(template, markets, rights, isFirst, isLast) {
+  const t = template, id = attr(t.id)
+  const outils = [
+    rights.edit ? `<button class="btn" type="button" data-action="template-edit" data-id="${id}">Modifier</button>` : '',
+    rights.edit && !t.archived ? `<button class="btn" type="button" data-action="template-move" data-id="${id}" data-delta="-1" aria-label="Monter ${attr(t.label)}"${isFirst ? ' disabled' : ''}>↑</button><button class="btn" type="button" data-action="template-move" data-id="${id}" data-delta="1" aria-label="Descendre ${attr(t.label)}"${isLast ? ' disabled' : ''}>↓</button>` : '',
+    rights.edit ? `<button class="btn" type="button" data-action="template-archive" data-id="${id}" data-archived="${t.archived ? '0' : '1'}">${t.archived ? 'Réactiver' : 'Archiver'}</button>` : '',
+    rights.remove ? `<button class="btn btn-danger" type="button" data-action="template-delete" data-id="${id}">Supprimer</button>` : '',
+  ].join('')
+  return `<article class="template-row${t.archived ? ' is-archived' : ''}" data-template-row="${id}"><div class="template-title"><strong>${esc(t.label)}</strong><span class="priority-badge">${esc(templateMarketLabel(t, markets))}</span>${t.channel ? `<span class="priority-badge">${esc(t.channel)}</span>` : ''}${t.archived ? '<span class="priority-badge">archivé</span>' : ''}</div><p class="template-extract">${esc(t.body)}</p><div class="settings-actions">${outils}</div></article>`
+}
+
+/* Les modèles d’un moment tels que le panneau les montre : actifs d’abord. */
+function templatesShown(templates, moment, marketFilter) {
+  const rows = templates.filter(t => t.moment === moment && (!marketFilter || !t.market_id || t.market_id === marketFilter))
+  return rows.filter(t => !t.archived).concat(rows.filter(t => t.archived))
+}
+
+function templatesCardMarkup({ templates, markets, filter, editor, rights, defaultMarket, errorMessage }) {
+  const choix = markets.filter(m => !m.archived || templates.some(t => t.market_id === m.id))
+  const filtre = choix.length
+    ? `<label class="field template-filter"><span>Marché affiché</span><select class="select-input" data-template-market><option value=""${selected('', filter)}>Tous les modèles</option>${choix.map(m => `<option value="${attr(m.id)}"${selected(m.id, filter)}>${esc(m.label)}${m.archived ? ' (archivé)' : ''}</option>`).join('')}</select></label>` : ''
+  const ajout = !rights.edit ? ''
+    : editor && !editor.id ? templateFormMarkup(null, markets, defaultMarket)
+    : '<button class="btn btn-dark" type="button" data-action="template-new">Nouveau modèle</button>'
+  const groupes = TEMPLATE_MOMENTS.map(m => {
+    const rows = templatesShown(templates, m.id, filter), actifs = rows.filter(t => !t.archived).length
+    return `<h3>${m.label}</h3>${rows.map((t, i) => editor?.id === t.id && rights.edit ? templateFormMarkup(t, markets) : templateRowMarkup(t, markets, rights, i === 0, i === actifs - 1)).join('') || '<p class="muted">Aucun modèle pour ce moment.</p>'}`
+  }).join('')
+  return `<section class="panel settings-card data-settings" data-templates-card><h2>Modèles de message</h2><p class="muted">Vos textes, par marché et par moment de la prospection. Ceux du marché d’un prospect, et ceux valables partout, sont proposés sur sa fiche.</p>${errorMessage ? `<p class="muted">${esc(errorMessage)}</p>` : `<div class="template-tools">${filtre}${ajout}</div>${groupes}`}</section>`
+}
+
+function renderTemplatesCard() {
+  if (state.backend !== 'supabase') return ''
+  const portee = state.markets.some(m => m.id === state.marketScope && !m.archived) ? state.marketScope : ''
+  return templatesCardMarkup({
+    templates: state.templates, markets: state.markets,
+    // Un filtre sur un marché disparu retombe sur « tous », sans bruit.
+    filter: state.markets.some(m => m.id === state.templateMarket) ? state.templateMarket : '',
+    editor: state.templateEditor, rights: { edit: can('edit'), remove: can('delete') },
+    defaultMarket: state.templateMarket || portee, errorMessage: state.templatesError,
+  })
+}
+
+/* La section de la fiche : le moment de l’étape en cours en premier et
+   déplié, les autres repliés dessous. */
+function templatesSectionMarkup(templates, prospect, markets, errorMessage) {
+  const titre = '<h3>Modèles de message</h3>'
+  if (errorMessage) return `<section class="detail-section template-section">${titre}<p class="muted">${esc(errorMessage)}</p></section>`
+  const proposes = templatesForProspect(templates, prospect), moment = momentForStatus(prospect.status)
+  const invite = !prospect.market_id && markets.some(m => !m.archived)
+    ? '<p class="muted">Cette fiche n’a pas de marché : seuls les modèles valables partout sont proposés. Renseignez son marché pour voir les autres.</p>' : ''
+  if (!proposes.length) return `<section class="detail-section template-section">${titre}${invite}<p class="muted">Aucun modèle à proposer ici. Ils se créent dans Paramètres.</p></section>`
+  const ordre = [...TEMPLATE_MOMENTS].sort((a, b) => (b.id === moment) - (a.id === moment))
+  const groupes = ordre.map(m => {
+    const rows = proposes.filter(t => t.moment === m.id)
+    if (!rows.length && m.id !== moment) return ''
+    return `<details class="template-moment"${m.id === moment ? ' open' : ''}><summary>${m.label} <span class="muted">(${rows.length})</span></summary>${rows.map(t => `<article class="template-pick"><div class="template-title"><strong>${esc(t.label)}</strong>${t.channel ? `<span class="priority-badge">${esc(t.channel)}</span>` : ''}</div><div class="quick-actions"><button class="btn btn-dark" type="button" data-action="template-copy" data-id="${attr(t.id)}">Copier le message</button>${t.subject ? `<button class="btn" type="button" data-action="template-copy" data-part="subject" data-id="${attr(t.id)}">Copier l’objet</button>` : ''}</div><details class="template-text"><summary>Voir le texte</summary>${t.subject ? `<p><strong>Objet :</strong> ${esc(t.subject)}</p>` : ''}<p>${esc(t.body)}</p></details></article>`).join('') || '<p class="muted">Aucun modèle pour cette étape.</p>'}</details>`
+  }).join('')
+  return `<section class="detail-section template-section">${titre}${invite}${groupes}</section>`
+}
+
+function renderTemplatesSection(prospect) {
+  if (state.backend !== 'supabase' || !prospect) return ''
+  return templatesSectionMarkup(state.templates, prospect, state.markets, state.templatesError)
+}
+
+/* Presse-papier : à appeler directement dans le clic, sans aucun « await »
+   réseau devant, sinon Safari refuse. Lève une erreur si rien n’a été copié. */
+async function copyText(text) {
+  if (navigator.clipboard?.writeText) {
+    try { await navigator.clipboard.writeText(text); return } catch (error) { console.warn(error) }
+  }
+  const zone = document.createElement('textarea')
+  zone.value = text; zone.setAttribute('readonly', ''); zone.style.cssText = 'position:fixed;top:0;left:-9999px'
+  document.body.append(zone); zone.select()
+  let copied = false
+  try { copied = document.execCommand('copy') } catch {}
+  zone.remove()
+  if (!copied) throw new Error('Le navigateur a refusé la copie. Ouvrez « Voir le texte » pour le copier à la main.')
+}
+
+async function saveTemplate(id, data) {
+  requirePermission('edit')
+  const payload = {
+    label: String(data.get('label') || '').trim().slice(0, 80),
+    market_id: nullable(data.get('market_id')),
+    moment: String(data.get('moment') || ''),
+    channel: String(data.get('channel') || '').trim().slice(0, 40),
+    subject: String(data.get('subject') || '').trim().slice(0, 200),
+    body: String(data.get('body') || '').replace(/\r\n?/g, '\n'),
+  }
+  if (!payload.label) throw new Error('Donnez un nom au modèle.')
+  if (!payload.body.trim()) throw new Error('Écrivez le texte du message.')
+  if (!TEMPLATE_MOMENTS.some(m => m.id === payload.moment)) throw new Error('Choisissez le moment du modèle.')
+  if (!id) payload.position = Math.max(-1, ...state.templates.map(t => Number(t.position) || 0)) + 1
+  const table = state.supabase.from('message_templates')
+  // select() : sans lui, une ligne disparue entre-temps passerait pour enregistrée.
+  const { data: rows, error } = await (id ? table.update(payload).eq('id', id) : table.insert(payload)).select('id')
+  if (error) throw new Error(templateErrorMessage(error))
+  if (!rows?.length) throw new Error('Ce modèle n’existe plus. Copiez votre texte avant de fermer.')
+  // Le modèle enregistré doit rester sous les yeux, même hors du marché affiché.
+  if (state.templateMarket && payload.market_id && payload.market_id !== state.templateMarket) state.templateMarket = ''
+  await loadTemplates()
+}
+
+/* Échange un modèle avec son voisin affiché, et renvoie les seules positions
+   à réécrire. null si le déplacement n’a pas de sens. */
+function templateMoveChanges(templates, id, delta, marketFilter) {
+  const moved = templates.find(t => t.id === id)
+  if (!moved) return null
+  const shown = templatesShown(templates, moved.moment, marketFilter).filter(t => !t.archived)
+  const neighbour = shown[shown.indexOf(moved) + delta]
+  if (moved.archived || !neighbour) return null
+  const order = templates.map(t => t === moved ? neighbour : t === neighbour ? moved : t)
+  return order.map((t, position) => ({ id: t.id, position, before: t.position })).filter(x => x.before !== x.position)
+}
+
+async function moveTemplate(id, delta) {
+  requirePermission('edit')
+  for (const change of templateMoveChanges(state.templates, id, delta, state.templateMarket) || []) {
+    const { error } = await state.supabase.from('message_templates').update({ position: change.position }).eq('id', change.id)
+    if (error) throw new Error(templateErrorMessage(error))
+  }
+  await loadTemplates()
+}
+
+async function archiveTemplate(id, archived) {
+  requirePermission('edit')
+  const { error } = await state.supabase.from('message_templates').update({ archived }).eq('id', id)
+  if (error) throw new Error(templateErrorMessage(error))
+  await loadTemplates()
+}
+
+async function deleteTemplate(id) {
+  requirePermission('delete')
+  const { error } = await state.supabase.from('message_templates').delete().eq('id', id)
+  if (error) throw new Error(templateErrorMessage(error))
+  await loadTemplates()
+}
+
 function renderMembersCard() {
   if (!can('members')) return ''
   return `<section class="panel settings-card data-settings"><h2>Membres de l’équipe</h2><p class="muted">Invitez vos collaborateurs. Une désactivation coupe les nouvelles requêtes immédiatement et ferme leur écran au prochain contrôle, sous quelques secondes.</p><form class="form-grid" data-form="invite-member"><label class="field"><span>Nom professionnel</span><input class="text-input" name="invite_display_name" maxlength="120" required /></label><label class="field"><span>Email professionnel</span><input class="text-input" name="invite_email" type="email" maxlength="254" required /></label><div class="span-2"><button class="btn btn-dark" type="submit">Inviter comme collaborateur</button></div></form><div class="activity-history">${state.members.map(m=>`<article><div class="history-heading"><strong>${esc(m.display_name||m.email||'Membre')}</strong><span class="priority-badge">${esc(m.role==='admin'?'Administrateur':'Collaborateur')}</span></div><p>${esc(m.email||'')} · ${esc(m.state==='active'?'Actif':'Désactivé')}</p>${m.user_id===state.session?.user?.id?'':`<div class="settings-actions"><button class="btn" data-action="manage-member" data-id="${attr(m.id)}" data-member-action="${m.state==='active'?'disable':'enable'}">${m.state==='active'?'Désactiver':'Réactiver'}</button><button class="btn" data-action="manage-member" data-id="${attr(m.id)}" data-member-action="set-role" data-member-role="${m.role==='admin'?'collaborator':'admin'}">${m.role==='admin'?'Passer collaborateur':'Passer administrateur'}</button></div>`}</article>`).join('')}</div></section>`
@@ -4477,7 +4728,7 @@ function renderSettings() {
     ? '<label class="btn">Importer une sauvegarde<input type="file" accept=".json,application/json" data-import hidden /></label><button class="btn" data-action="restore-previous">Annuler la dernière restauration</button><button class="btn btn-danger" data-action="clear-data">Effacer les données locales</button>' : remoteRestore
   return `<div class="settings-grid"><section class="panel settings-card"><h2>Apparence</h2><p class="muted">Thème personnel, couleurs de l’interface et codes HEX.</p><button class="btn btn-dark" data-action="open-colors">Personnaliser l’apparence</button>${renderInstallCard()}<h3>Colonnes du pipeline</h3><p class="muted">Afficher, masquer et déplacer les colonnes.</p>${PIPELINE_PREFS.order.map((s,i)=>`<div class="pipeline-setting"><label><input type="checkbox" data-column="${attr(s)}"${checked(!PIPELINE_PREFS.hidden.includes(s))}/> ${esc(statusLabel(s))}</label><button class="btn" data-action="column-move" data-status="${attr(s)}" data-delta="-1"${i===0?' disabled':''}>←</button><button class="btn" data-action="column-move" data-status="${attr(s)}" data-delta="1"${i===PIPELINE_PREFS.order.length-1?' disabled':''}>→</button></div>`).join('')}</section>
   <section class="panel settings-card"><h2>Statuts</h2><p class="muted">Les libellés partagés restent liés aux étapes métier.</p>${sharedSettings}</section>
-  <section class="panel settings-card data-settings"><h2>Données et sauvegardes</h2><p>${state.prospects.length} prospects.</p><p class="muted">L’export contient les prospects et leur historique. La restauration remplace toutes les données partagées dans une seule opération et conserve d’abord une copie locale.</p><div class="settings-actions"><button class="btn btn-dark" data-action="export-json">Exporter JSON</button>${localTools}</div><p class="muted">Conservez les fichiers JSON dans un endroit privé, en dehors de GitHub.</p></section>${renderMarketsCard()}${renderDigestCard()}${renderCalendarFeedCard()}${renderMembersCard()}</div>`
+  <section class="panel settings-card data-settings"><h2>Données et sauvegardes</h2><p>${state.prospects.length} prospects.</p><p class="muted">L’export contient les prospects, leur historique, les marchés et les modèles de message. La restauration remplace toutes les données partagées dans une seule opération et conserve d’abord une copie locale.</p><div class="settings-actions"><button class="btn btn-dark" data-action="export-json">Exporter JSON</button>${localTools}</div><p class="muted">Conservez les fichiers JSON dans un endroit privé, en dehors de GitHub.</p></section>${renderMarketsCard()}${renderTemplatesCard()}${renderDigestCard()}${renderCalendarFeedCard()}${renderMembersCard()}</div>`
 }
 
 app.addEventListener('input',event=>{
@@ -4497,6 +4748,7 @@ app.addEventListener('change',async event=>{
    catch(error) { console.error(error);render();return toast('La portée n’a pas pu être enregistrée.',true); }
    render();
   }
+  else if(input.hasAttribute('data-template-market')) {state.templateMarket=input.value;render();}
   else if(input.dataset.change==='quick-status') {await updateProspect(input.dataset.id,{status:input.value});await loadTimeline(input.dataset.id);render();}
   else if(input.dataset.advanced) {state[input.dataset.advanced]=input.value;render();}
   else if(input.dataset.digest) {await saveDailyDigest(input.checked);toast(input.checked?'Rappel par email activé.':'Rappel par email désactivé.');}
@@ -4538,6 +4790,13 @@ app.addEventListener('click',async event=>{
   else if(a==='market-move'){await moveMarket(node.dataset.id,Number(node.dataset.delta));render();}
   else if(a==='market-archive'){await archiveMarket(node.dataset.id,node.dataset.archived==='1');render();toast(node.dataset.archived==='1'?'Marché archivé.':'Marché réactivé.');}
   else if(a==='market-delete'){if(confirm('Supprimer ce marché ?')){await deleteMarket(node.dataset.id);render();toast('Marché supprimé.');}}
+  else if(a==='template-copy'){const t=state.templates.find(x=>x.id===node.dataset.id);if(!t)return;const objet=node.dataset.part==='subject';await copyText(objet?t.subject:t.body);toast(objet?'Objet copié.':'Message copié.');}
+  else if(a==='template-new'){state.templateEditor={id:''};render();app.querySelector('.template-form [name="label"]')?.focus();}
+  else if(a==='template-edit'){state.templateEditor={id:node.dataset.id};render();app.querySelector('.template-form [name="body"]')?.focus();}
+  else if(a==='template-cancel'){const id=state.templateEditor?.id||'';state.templateEditor=null;clearDraft('message-template',id);render();}
+  else if(a==='template-move'){await moveTemplate(node.dataset.id,Number(node.dataset.delta));render();}
+  else if(a==='template-archive'){const archive=node.dataset.archived==='1';await archiveTemplate(node.dataset.id,archive);render();toast(archive?'Modèle archivé.':'Modèle réactivé.');}
+  else if(a==='template-delete'){const t=state.templates.find(x=>x.id===node.dataset.id);if(t&&confirm(`Supprimer définitivement le modèle « ${t.label} » ?`)){await deleteTemplate(t.id);render();toast('Modèle supprimé.');}}
   else if(a==='metric-filter'){clearFilters();state.dateFilter=node.dataset.date;state.view='dashboard';state.filterOpen=true;render();}
   else if(a==='export-json') {
     requirePermission('export')

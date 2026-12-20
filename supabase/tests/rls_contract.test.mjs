@@ -31,3 +31,12 @@ test('markets is readable by members and writable by admins only', async () => {
   assert.match(sql, /create policy markets_delete_admin[^;]*current_app_role\(\) = 'admin'/i)
   assert.match(sql, /grant select, insert, update, delete on public\.markets to authenticated/i)
 })
+
+test('message templates are shared content, deletable by admins only', async () => {
+  const sql = await readFile(new URL('../migrations/202612200017_message_templates.sql', import.meta.url), 'utf8')
+  assert.match(sql, /create policy message_templates_select_active_member[^;]*using \(public\.is_active_member\(organization_id\)\)/i)
+  assert.match(sql, /create policy message_templates_insert_active_member[^;]*current_organization_id\(\)/i)
+  assert.match(sql, /create policy message_templates_update_active_member[^;]*current_organization_id\(\)/i)
+  assert.match(sql, /create policy message_templates_delete_admin[^;]*current_app_role\(\) = 'admin'/i)
+  assert.match(sql, /grant select, insert, update, delete on public\.message_templates to authenticated/i)
+})
